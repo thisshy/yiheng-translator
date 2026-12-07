@@ -435,6 +435,9 @@ body {
   overflow-x: auto;
   user-select: text;
 }
+.side-result-body .side-math-text {
+  overflow: visible;
+}
 .side-math-text .katex {
   font-size: 1.1em;
   line-height: normal;

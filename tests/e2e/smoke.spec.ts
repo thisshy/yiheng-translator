@@ -17,6 +17,9 @@ interface ExtensionApi {
       get(key: string): Promise<Record<string, unknown>>;
       set(items: Record<string, unknown>): Promise<void>;
     };
+    session: {
+      set(items: Record<string, unknown>): Promise<void>;
+    };
   };
   tabs: {
     query(
@@ -396,6 +399,59 @@ test("loads the translation workspace and round-trips text through the mock serv
     await expect(page.locator(".side-output")).toHaveText(
       "[zh] Workspace sample",
     );
+  } finally {
+    await context.close();
+  }
+});
+
+test("scrolls a long translation in the result pane", async ({
+  playwright,
+}) => {
+  const { context, worker, extensionId } = await launchExtension(playwright);
+  try {
+    const formula = `$$${Array(40).fill("x_i").join("+")}$$`;
+    const output = [
+      "Workspace translation",
+      formula,
+      ...Array.from(
+        { length: 64 },
+        (_, index) => `Translation line ${index + 1}.`,
+      ),
+    ].join("\n");
+    await worker.evaluate(async (translation) => {
+      const api = (globalThis as unknown as ExtensionWorkerGlobal).chrome;
+      await api.storage.session.set({
+        kSidePanelDraft: {
+          source: "Workspace sample",
+          output: translation,
+          resultSource: "Workspace sample",
+          tool: "translate",
+          reading: null,
+        },
+      });
+    }, output);
+    const page = await context.newPage();
+    await page.goto(`chrome-extension://${extensionId}/translator.html`);
+    const resultPane = page.locator(".side-result-body");
+    const translation = resultPane.locator(".side-output");
+    await expect(translation).toContainText("Workspace translation");
+    await expect(translation).toContainText("Translation line 64.");
+    await expect(resultPane.locator(".side-math-text").first()).toHaveCSS(
+      "overflow-y",
+      "visible",
+    );
+
+    const scrollTop = () => resultPane.evaluate((pane) => pane.scrollTop);
+    await translation.hover({ position: { x: 32, y: 24 } });
+    const startingScroll = await scrollTop();
+    await page.mouse.wheel(0, 300);
+    await expect.poll(scrollTop).toBeGreaterThan(startingScroll);
+
+    const displayFormula = translation.locator(".katex-display");
+    await displayFormula.hover();
+    const formulaScroll = await scrollTop();
+    await page.mouse.wheel(0, 300);
+    await expect.poll(scrollTop).toBeGreaterThan(formulaScroll);
   } finally {
     await context.close();
   }
