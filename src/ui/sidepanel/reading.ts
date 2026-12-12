@@ -1,3 +1,5 @@
+import { literal } from "../../shared/literal-spans";
+export { literalSpans } from "../../shared/literal-spans";
 import type { LangCode } from "../../shared/types";
 
 export interface ParagraphPair {
@@ -8,17 +10,6 @@ export interface ReadingResult {
   pairs: ParagraphPair[];
   from: LangCode;
   to: LangCode;
-}
-
-// Keep math and code opaque to paragraph splitting, cleanup and term selection.
-const literal =
-  /\x60{3}[\s\S]*?(?:\x60{3}|$)|~~~[\s\S]*?(?:~~~|$)|\x60[^\x60\n]*\x60|\\begin\{([\w*]+)\}[\s\S]*?\\end\{\1\}|\$\$[\s\S]*?\$\$|\\\[[\s\S]*?\\\]|\\\([\s\S]*?\\\)|(?<!\\)\$(?!\s)(?:\\.|[^$])*?(?<!\\)\$/g;
-
-export function literalSpans(text: string) {
-  return Array.from(text.matchAll(literal), (match) => ({
-    start: match.index!,
-    value: match[0],
-  }));
 }
 
 function masked(text: string) {

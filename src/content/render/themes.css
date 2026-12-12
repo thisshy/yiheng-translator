@@ -220,3 +220,90 @@
     --imt-marker-color: rgb(196 152 0 / 55%);
   }
 }
+
+/* Reading themes use the surrounding site's foreground, including dark articles.
+   Keep inline navigation links, headings and table cells compact. */
+.imt-target:is(.imt-theme-immersive, .imt-theme-academic, .imt-theme-minimal) {
+  color: inherit !important;
+  text-decoration: none !important;
+  overflow-anchor: none;
+  overflow-wrap: anywhere;
+  text-align: start;
+}
+.imt-target:is(.imt-theme-immersive, .imt-theme-academic) {
+  color: color-mix(in srgb, currentColor 90%, #66768a) !important;
+  line-height: 1.78 !important;
+}
+.imt-target:is(
+    .imt-theme-immersive,
+    .imt-theme-academic,
+    .imt-theme-minimal
+  )[style*="--imt-target-color"] {
+  color: var(--imt-target-color) !important;
+}
+.imt-target:is(
+    .imt-theme-immersive,
+    .imt-theme-academic
+  )[style*="--imt-target-line-height"] {
+  line-height: var(--imt-target-line-height) !important;
+}
+:is(p, article, div, section, li, blockquote, dd, figcaption, abstract)
+  > br[data-imt="br"]:has(+ :is(.imt-theme-academic, .imt-theme-immersive)),
+.imt-source-hidden ~ br[data-imt="br"] {
+  display: none !important;
+}
+:is(p, article, div, section, li, blockquote, dd, figcaption, abstract)
+  > br[data-imt="br"]
+  + :is(.imt-theme-immersive, .imt-theme-academic) {
+  display: block !important;
+  margin-block: 0.42em 0.14em !important;
+}
+:is(p, article, div, section, li, blockquote, dd, figcaption, abstract)
+  > br[data-imt="br"]
+  + .imt-theme-academic {
+  border-inline-start: 2px solid color-mix(in srgb, currentColor 35%, #b6a27d) !important;
+  border-radius: 0 0.4em 0.4em 0 !important;
+  background: color-mix(in srgb, #b4a385 11%, transparent) !important;
+  padding: 0.45em 0.85em !important;
+}
+[data-imt-id]
+  > .imt-source-hidden
+  ~ .imt-target:is(.imt-theme-immersive, .imt-theme-academic) {
+  margin-block: 0 !important;
+}
+[data-imt-id][data-imt-focus] {
+  background-color: color-mix(in srgb, #80a6d9 10%, transparent) !important;
+  box-shadow: -3px 0 color-mix(in srgb, #80a6d9 62%, transparent) !important;
+}
+.imt-target.imt-loading {
+  color: inherit !important;
+  opacity: 0.6;
+  overflow-anchor: none;
+}
+.imt-target.imt-error {
+  font-size: 0.88em !important;
+  line-height: 1.55 !important;
+}
+.imt-error .imt-retry {
+  border: 1px solid currentColor;
+  border-radius: 50%;
+  width: 1.65em;
+  height: 1.65em;
+  cursor: pointer;
+}
+@media (prefers-reduced-motion: reduce) {
+  .imt-loading::after {
+    animation: none !important;
+  }
+}
+
+/* Titles already carry their hierarchy in the source. Keep translated titles compact. */
+:is(h1, h2, h3, h4, h5, h6)
+  > br[data-imt="br"]
+  + :is(.imt-theme-immersive, .imt-theme-academic):not(
+    [style*="--imt-target-font-size"]
+  ) {
+  font-size: max(0.76em, 1rem) !important;
+  font-weight: 550 !important;
+  line-height: 1.5 !important;
+}

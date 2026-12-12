@@ -1,0 +1,249 @@
+.trigger {
+  min-width: 26px;
+  min-height: 26px;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  font-size: 14px;
+  font-weight: 650;
+  color: var(--accent);
+  background: var(--paper);
+  box-shadow: 0 2px 9px #1a2d4930;
+}
+.trigger:hover:not(:disabled) {
+  background: #385b8a;
+  color: white;
+}
+.panel {
+  display: flex;
+  flex-direction: column;
+  width: min(406px, calc(100vw - 16px));
+  max-height: min(540px, 76vh, calc(100vh - 16px));
+  padding: 0;
+  overflow: hidden;
+  color: var(--ink);
+  user-select: text;
+}
+.panel.word {
+  width: min(336px, calc(100vw - 16px));
+}
+.bar,
+.actions,
+.term,
+.status,
+.sub,
+.word-title,
+.word-info {
+  display: flex;
+  align-items: center;
+}
+.bar {
+  cursor: move;
+  touch-action: none;
+  user-select: none;
+  padding: 8px 9px 6px 16px;
+  color: var(--muted);
+  gap: 4px;
+  font-size: 12px;
+  font-weight: 500;
+}
+.brand {
+  border-radius: 6px;
+  padding: 1px 4px;
+  background: var(--soft);
+  color: var(--accent);
+  font-weight: 650;
+}
+.title {
+  margin: 0 auto 0 3px;
+}
+.body {
+  padding: 2px 17px 15px;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: var(--line) transparent;
+  overflow-wrap: anywhere;
+  line-height: 1.7;
+}
+.source,
+.result,
+.extra {
+  white-space: pre-wrap;
+}
+.source {
+  font-size: 14px;
+  color: var(--muted);
+  margin: 0 0 12px;
+  padding: 0 0 12px;
+  border-bottom: 1px solid var(--line);
+  line-height: 1.6;
+}
+.source.folded {
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  cursor: zoom-in;
+  padding-bottom: 0;
+  border: 0;
+}
+.result {
+  font-size: 16px;
+  font-weight: 500;
+}
+.result p {
+  margin: 0;
+}
+.word-title {
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.word-title strong {
+  font-size: 23px;
+  line-height: 1.25;
+  letter-spacing: -0.4px;
+  font-weight: 650;
+}
+.word-info {
+  font-weight: 400;
+  font-size: 13px;
+  color: var(--muted);
+  gap: 7px;
+  margin: 5px 0 11px;
+}
+.meaning {
+  font-size: 18px;
+  line-height: 1.5;
+  color: var(--accent);
+  font-weight: 650;
+}
+.tag {
+  font-weight: 550;
+  font-size: 12px;
+  color: var(--accent);
+  border-radius: 5px;
+  background: var(--soft);
+  padding: 1px 6px;
+  white-space: nowrap;
+}
+.context,
+.extra {
+  font-size: 14px;
+  font-weight: 400;
+  line-height: 1.7;
+  margin-top: 9px;
+}
+.extra {
+  background: var(--tint);
+  border-radius: 9px;
+  padding: 10px 12px;
+}
+details {
+  margin-top: 14px;
+  font-weight: 400;
+  font-size: 14px;
+}
+summary {
+  color: var(--muted);
+  cursor: pointer;
+  font-size: 13px;
+  user-select: none;
+}
+details section {
+  margin-top: 9px;
+}
+details .tag {
+  margin-right: 6px;
+}
+details p {
+  font-size: 13px;
+  color: var(--muted);
+  margin: 3px 0 !important;
+}
+.actions {
+  border-top: 1px solid var(--line);
+  flex-wrap: wrap;
+  row-gap: 3px;
+  padding: 7px 9px;
+  color: var(--muted);
+}
+.actions [data-action="copy"] {
+  color: var(--accent);
+  margin-right: auto;
+}
+.actions [data-action="variants"] {
+  margin-right: 3px;
+}
+.status {
+  gap: 6px;
+  padding: 6px 16px;
+  color: var(--accent);
+  font-size: 13px;
+}
+.term {
+  border-top: 1px solid var(--line);
+  gap: 4px;
+  padding: 9px 12px;
+}
+.term input {
+  width: 0;
+  flex: 1;
+  min-width: 0;
+  background: var(--tint);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 6px 8px;
+  font-size: 13px;
+}
+.term [data-action="save"] {
+  background: var(--soft);
+  color: var(--accent);
+}
+[data-action="retry"] {
+  margin-top: 8px;
+  background: var(--soft);
+  color: var(--accent);
+}
+.waiting {
+  color: var(--muted);
+  font-size: 14px;
+  font-weight: 400;
+}
+.waiting::before,
+.partial::after {
+  display: inline-block;
+  content: "";
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--accent);
+  vertical-align: middle;
+  margin: 0 6px;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .waiting::before,
+  .partial::after {
+    animation: fade 0.8s ease-in-out alternate infinite;
+  }
+  @keyframes fade {
+    to {
+      opacity: 0.2;
+    }
+  }
+}
+math[display="block"] {
+  overflow: auto;
+  padding: 5px;
+}
+@media (max-width: 350px) {
+  .actions button {
+    padding: 4px;
+  }
+  .actions [data-action="variants"] span {
+    display: none;
+  }
+}

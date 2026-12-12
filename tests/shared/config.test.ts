@@ -11,6 +11,20 @@ import {
 } from "../../src/shared/config";
 
 describe("configuration migration", () => {
+  it("upgrades the old reading default once and preserves explicit styles", () => {
+    const updated = migrateConfig({
+      ...DEFAULT_CONFIG,
+      version: 5,
+      theme: "underline",
+    });
+    expect(updated.theme).toBe("immersive");
+    expect(migrateConfig({ ...updated, theme: "underline" }).theme).toBe(
+      "underline",
+    );
+    expect(
+      migrateConfig({ ...updated, version: 5, theme: "paper" }).theme,
+    ).toBe("paper");
+  });
   it("fills sidebar reading settings without changing an existing service", () => {
     const migrated = migrateConfig({
       ...DEFAULT_CONFIG,

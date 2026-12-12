@@ -1,3 +1,4 @@
+import { literal } from "../../shared/literal-spans";
 import type { PlaceholderStyle } from "../../shared/types";
 
 /** Result of encoding inline nodes into service-safe placeholders. */
@@ -5,6 +6,11 @@ export interface EncodedPlaceholders {
   text: string;
   placeholders: Map<string, Element>;
 }
+
+const protectedText = new RegExp(
+  literal.source + String.raw`|\[\d{1,4}(?:\s*[,–-]\s*\d{1,4})*\]`,
+  "g",
+);
 
 const VOID_TAGS = new Set([
   "AREA",
@@ -77,7 +83,19 @@ export function encode(
   let nextId = 1;
 
   const encodeNode = (node: Node): string => {
-    if (node.nodeType === 3) return node.nodeValue ?? "";
+    if (node.nodeType === 3) {
+      const text = node.nodeValue ?? "";
+      if (!/[\x60$\\~\x5b]/.test(text)) return text;
+      // A literal may itself contain bracketed numbers. Tokenise it as one unit.
+      return text.replace(protectedText, (value) => {
+        const element = node.ownerDocument!.createElement("span");
+        element.textContent = value;
+        const id = String(nextId++);
+        placeholders.set(id, element);
+        encodedStandaloneElements.add(element);
+        return placeholderToken(id, style);
+      });
+    }
 
     if (node.nodeType === 1) {
       const element = node as Element;

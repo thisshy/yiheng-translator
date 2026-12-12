@@ -34,6 +34,7 @@ export interface TranslateParagraphsRequest {
   tabId: number;
   requestId?: string;
   items: SchedulerParagraph[];
+  refresh?: boolean;
   from: LangCode;
   to: LangCode;
   serviceId: string;
@@ -258,6 +259,7 @@ export class TranslationScheduler {
       await this.translateParagraphs({
         tabId: request.tabId,
         requestId: request.requestId,
+        refresh: request.refresh,
         items: request.paragraphs.map((paragraph) => ({
           ...paragraph,
           priority:
@@ -369,7 +371,7 @@ export class TranslationScheduler {
           request.context,
         ),
       );
-      const cached = await this.cache.getMany(cacheKeys);
+      const cached = request.refresh ? [] : await this.cache.getMany(cacheKeys);
       if (controller.signal.aborted) throw cancellationError(primary.id);
 
       const hits: ParagraphTranslationResult[] = [];

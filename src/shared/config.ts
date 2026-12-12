@@ -17,7 +17,7 @@ import type {
 } from "./types";
 
 /** Current persisted configuration format. */
-export const CONFIG_VERSION = 5;
+export const CONFIG_VERSION = 6;
 
 /** Storage key containing the complete configuration object. */
 export const CONFIG_STORAGE_KEY = "config";
@@ -245,7 +245,7 @@ export const configSchema: z.ZodType<Config> = z.object({
   targetLanguage: langCodeSchema.default("zh-CN"),
   sourceLanguage: langCodeSchema.default("auto"),
   translationMode: z.enum(["dual", "translation"]).default("dual"),
-  theme: z.string().default("underline"),
+  theme: z.string().default("immersive"),
   font: z.string().optional(),
   service: z.string().default("chatgpt"),
   services: z.record(z.string(), serviceConfigSchema).default(DEFAULT_SERVICES),
@@ -633,6 +633,14 @@ registerConfigMigration(4, (config) => {
     },
   };
 });
+
+// Move the former default to the reading theme once. Preserve custom themes
+// and per-site rules, including any underline selections made after this upgrade.
+registerConfigMigration(5, (config) => ({
+  ...config,
+  version: 6,
+  theme: config.theme === "underline" ? "immersive" : config.theme,
+}));
 
 /** Upgrade unknown stored data and validate it as the current configuration. */
 export function migrateConfig(value: unknown): Config {

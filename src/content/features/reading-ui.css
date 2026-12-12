@@ -1,0 +1,119 @@
+:host {
+  all: initial;
+  color-scheme: light;
+  --paper: #fffefb;
+  --ink: #202b38;
+  --muted: #65707e;
+  --line: #e5e5df;
+  --tint: #f2f3f0;
+  --accent: #31588d;
+  --soft: #e9f0f9;
+  --shadow: 0 12px 42px -8px rgb(22 36 50 / 20%), 0 2px 7px rgb(22 36 50 / 6%);
+  font:
+    14px/1.55 system-ui,
+    "Microsoft YaHei",
+    sans-serif;
+  color: var(--ink);
+  text-align: start;
+}
+@media (prefers-color-scheme: dark) {
+  :host:not([data-light]) {
+    color-scheme: dark;
+    --paper: #22262c;
+    --ink: #f2f3f4;
+    --muted: #afb7c4;
+    --line: #41464d;
+    --tint: #30363e;
+    --accent: #a7c7f4;
+    --soft: #303f56;
+    --shadow: 0 10px 34px #0005, 0 2px 6px #0003;
+  }
+}
+:host([data-dark]) {
+  color-scheme: dark;
+  --paper: #22262c;
+  --ink: #f2f3f4;
+  --muted: #afb7c4;
+  --line: #41464d;
+  --tint: #30363e;
+  --accent: #a7c7f4;
+  --soft: #303f56;
+  --shadow: 0 10px 34px #0005, 0 2px 6px #0003;
+}
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+[hidden] {
+  display: none !important;
+}
+button,
+input {
+  font: inherit;
+  color: inherit;
+}
+button {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-width: 30px;
+  min-height: 30px;
+  border: 0;
+  border-radius: 8px;
+  padding: 5px 7px;
+  background: none;
+  cursor: pointer;
+  line-height: 1.4;
+  font-size: 13px;
+  transition:
+    background 0.14s,
+    color 0.14s;
+}
+button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+button:hover:not(:disabled),
+button[aria-pressed="true"] {
+  background: var(--soft);
+  color: var(--accent);
+}
+button:focus-visible,
+input:focus-visible,
+summary:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+svg {
+  flex-shrink: 0;
+  pointer-events: none;
+}
+.panel,
+.menu,
+.toolbar {
+  box-shadow: var(--shadow);
+  background: var(--paper);
+  border: 1px solid var(--line);
+  border-radius: 15px;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .panel,
+  .menu,
+  .toolbar {
+    animation: appear 0.14s ease-out;
+  }
+  @keyframes appear {
+    from {
+      opacity: 0.4;
+      transform: translateY(3px);
+    }
+  }
+}
+@media print {
+  :host {
+    display: none !important;
+  }
+}

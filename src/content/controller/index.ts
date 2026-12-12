@@ -9,7 +9,12 @@ import type {
 import { detectLang } from "../../shared/lang";
 import { sendToBackground, type Msg } from "../../shared/messages";
 import type { Config } from "../../shared/types";
-import type { FeatureContext } from "../features/context";
+import {
+  readingThemes,
+  type SiteReading,
+  type FeatureContext,
+} from "../features/context";
+import { init as initParagraphTools } from "../features/paragraph-tools";
 import { init as initFloatBall } from "../features/float-ball";
 import { init as initHoverTranslation } from "../features/hover-translate";
 import { init as initInputTranslation } from "../features/input-translate";
@@ -20,7 +25,7 @@ import { initSubtitles } from "../features/subtitle";
 import { onUrlChange } from "../observe/url-change";
 import { isPageCommandId, runPageCommand } from "./commands";
 import { createFrameSync, frameHasEnoughText } from "./frame-sync";
-import { controllerT } from "./i18n";
+
 import { mergePageStates } from "./page-state";
 import { TranslationController } from "./translation-controller";
 
@@ -41,36 +46,22 @@ declare global {
   }
 }
 
-function showSelectionTranslation(
-  controller: TranslationController,
-  text: string,
-): void {
-  const handled = !document.dispatchEvent(
+function showSelectionTranslation(text: string): void {
+  document.dispatchEvent(
     new CustomEvent("imt:translate-selection", {
-      cancelable: true,
       detail: { text },
+      cancelable: true,
     }),
   );
-  if (handled) return;
-  document.querySelector('[data-imt="context-menu"]')?.remove();
-  const host = document.createElement("aside");
-  host.dataset.imt = "context-menu";
-  host.style.cssText =
-    "position:fixed;right:20px;bottom:20px;z-index:2147483647;max-width:360px;padding:12px;border:1px solid #ddd;border-radius:8px;background:#fff;color:#111;box-shadow:0 8px 24px rgb(0 0 0 / 20%);font:14px/1.5 system-ui";
-  host.textContent = controllerT("selectionTranslating");
-  document.documentElement.append(host);
-  void controller
-    .translateText(
-      text,
-      controller.config.sourceLanguage,
-      controller.config.targetLanguage,
-    )
-    .then((translation) => {
-      if (host.isConnected) host.textContent = translation;
-    })
-    .catch(() => {
-      if (host.isConnected) host.textContent = controllerT("translationFailed");
-    });
+}
+
+function sitePreference(value: unknown): SiteReading | undefined {
+  if (!value || typeof value !== "object") return;
+  const { mode, theme } = value as SiteReading;
+  return {
+    ...(mode === "dual" || mode === "translation" ? { mode } : {}),
+    ...(theme && readingThemes.includes(theme) ? { theme } : {}),
+  };
 }
 
 /** Register the phase-3 page controller. The content entry calls this once. */
@@ -115,9 +106,45 @@ export async function init(): Promise<() => void> {
     sendState();
   });
 
+  const preferenceKey = "reading:" + location.host;
+  const preferenceChange = (
+    changes: Record<string, browser.Storage.StorageChange>,
+    area: string,
+  ) => {
+    if (area === "local" && changes[preferenceKey]) {
+      controller?.setSiteReading(
+        sitePreference(changes[preferenceKey].newValue),
+      );
+    }
+  };
+  browser.storage.onChanged?.addListener(preferenceChange);
   const mountFeatures = (current: TranslationController): void => {
     for (const dispose of featureDisposers) dispose();
+    let explain: (text: string, rect: DOMRect) => void = () => {};
     const context: FeatureContext = {
+      reading: {
+        state: () => current.readingState(),
+        async choose(value) {
+          const state = current.readingState();
+          const next = value
+            ? {
+                mode: state.mode,
+                ...(readingThemes.includes(
+                  state.theme as (typeof readingThemes)[number],
+                )
+                  ? { theme: state.theme }
+                  : {}),
+                ...value,
+              }
+            : undefined;
+          if (next) await browser.storage.local.set({ [preferenceKey]: next });
+          else await browser.storage.local.remove(preferenceKey);
+          current.setSiteReading(sitePreference(next));
+          if (value && !current.isTranslated()) current.start();
+        },
+        retranslate: (container) => current.retranslate(container),
+        original: (container) => current.original(container),
+      },
       get config() {
         return current.config;
       },
@@ -130,9 +157,14 @@ export async function init(): Promise<() => void> {
       isTranslated: () => current.isTranslated(),
     };
     featureDisposers = [
-      initFloatBall(context),
+      ...(frameSync.isTop ? [initFloatBall(context)] : []),
       initHoverTranslation(context),
-      initSelectionTranslation(context),
+      initSelectionTranslation(context, {
+        onExplain: (open) => {
+          explain = open;
+        },
+      }),
+      initParagraphTools(context, explain),
       initInputTranslation(context),
       initAiWriting(context),
       initSearchEnhancement(context),
@@ -141,9 +173,41 @@ export async function init(): Promise<() => void> {
   };
 
   const refresh = async (incomingConfig?: Config): Promise<void> => {
-    const [config, rule] = await Promise.all([
+    // Editing a glossary or changing the reading style must not invalidate
+    // ongoing translations or collapse a pinned selection card.
+    if (incomingConfig && controller && debugState.config) {
+      // Chrome storage and runtime messages may enumerate service keys in a different order.
+      const stable = (v: Config) =>
+        JSON.stringify(
+          {
+            ...v,
+            glossaries: undefined,
+            theme: undefined,
+            translationMode: undefined,
+          },
+          (_key, value: unknown) =>
+            value && typeof value === "object" && !Array.isArray(value)
+              ? Object.fromEntries(
+                  Object.entries(value).sort(([a], [b]) => a.localeCompare(b)),
+                )
+              : value,
+        );
+      if (stable(incomingConfig) === stable(debugState.config)) {
+        const appearance =
+          incomingConfig.theme !== debugState.config.theme ||
+          incomingConfig.translationMode !== debugState.config.translationMode;
+        controller.config = incomingConfig;
+        debugState.config = incomingConfig;
+        if (appearance) controller.refreshAppearance();
+        return;
+      }
+    }
+    const [config, rule, preferences] = await Promise.all([
       incomingConfig ?? sendToBackground({ type: "getConfig" }),
       sendToBackground({ type: "getRule", url: window.location.href }),
+      browser.storage.local
+        .get(preferenceKey)
+        .catch(() => ({}) as Record<string, unknown>),
     ]);
     const minimum =
       (rule as { mainFrameMinTextCount?: number }).mainFrameMinTextCount ??
@@ -176,6 +240,7 @@ export async function init(): Promise<() => void> {
     } else {
       controller.update(config, rule);
     }
+    controller.setSiteReading(sitePreference(preferences[preferenceKey]));
     mountFeatures(controller);
     if (!controller.isTranslated() && controller.shouldAutoTranslate())
       controller.start();
@@ -236,7 +301,7 @@ export async function init(): Promise<() => void> {
     } else if (incoming.type === "translateInput" && frameSync.isTop) {
       controller?.translateActiveInput();
     } else if (incoming.type === "translateSelection" && frameSync.isTop) {
-      if (controller) showSelectionTranslation(controller, incoming.text);
+      if (controller) showSelectionTranslation(incoming.text);
     } else if (incoming.type === "configChanged") {
       refreshQueue = refreshQueue.then(() => refresh(incoming.config));
     }
@@ -255,6 +320,7 @@ export async function init(): Promise<() => void> {
   }
 
   return () => {
+    browser.storage.onChanged?.removeListener(preferenceChange);
     browser.runtime.onMessage.removeListener(runtimeListener);
     stopUrl();
     frameSync.dispose();

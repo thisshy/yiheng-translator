@@ -175,6 +175,9 @@ function BasicPanel({ config, onPatch }: PanelProps): preact.JSX.Element {
     (option) => option.value !== "auto",
   );
   const themeOptions = [
+    ["immersive", "reading.immersive"],
+    ["academic", "reading.academic"],
+    ["minimal", "reading.minimal"],
     ["underline", "theme.underline"],
     ["dashed", "theme.dashed"],
     ["highlight", "theme.highlight"],
@@ -261,12 +264,19 @@ function BasicPanel({ config, onPatch }: PanelProps): preact.JSX.Element {
             </button>
           ))}
         </div>
-        <p
-          class={`theme-preview theme-${config.theme}`}
-          style={{ fontFamily: config.font || "inherit" }}
-        >
-          {t("basic.themePreview")}
-        </p>
+        <div class="reading-preview">
+          {config.translationMode === "dual" && (
+            <div lang="en">
+              Gravitational waves travel at the speed of light.
+            </div>
+          )}
+          <p
+            class={`theme-preview theme-${config.theme}`}
+            style={{ fontFamily: config.font || "inherit" }}
+          >
+            {t("reading.preview")}
+          </p>
+        </div>
         <Field label={t("basic.font")} htmlFor="translation-font">
           <Select
             id="translation-font"
@@ -595,7 +605,9 @@ function ServiceField({
           id={id}
           value={value}
           models={getModels(serviceId, service.models)}
-          placeholder={serviceId === "chatgpt" ? DEFAULT_CHATGPT_MODEL : undefined}
+          placeholder={
+            serviceId === "chatgpt" ? DEFAULT_CHATGPT_MODEL : undefined
+          }
           onChange={onChange}
         />
       </Field>
@@ -604,7 +616,9 @@ function ServiceField({
   const input = (
     <input
       id={id}
-      type={descriptor.type === "password" && showKey ? "text" : descriptor.type}
+      type={
+        descriptor.type === "password" && showKey ? "text" : descriptor.type
+      }
       value={value}
       onInput={(event) => onChange(event.currentTarget.value)}
     />

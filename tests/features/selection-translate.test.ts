@@ -7,6 +7,7 @@ import {
   matchesSite,
   parseDictionaryResponse,
   selectVoice,
+  wordContext,
 } from "../../src/content/features/selection-translate";
 
 afterEach(() => {
@@ -177,7 +178,65 @@ describe("selection translation", () => {
     );
     expect(assistant.complete).toHaveBeenCalledWith(
       expect.objectContaining({ kind: "dictionary", text: "hello" }),
+      expect.any(AbortSignal),
     );
+    dispose();
+  });
+
+  it("uses only the sentence around the selected term", () => {
+    const node = document.createTextNode(
+      "Previous. We measure strain in spacetime. Next.",
+    );
+    const range = document.createRange();
+    range.setStart(node, node.data.indexOf("strain"));
+    range.setEnd(node, range.startOffset + 6);
+    expect(
+      wordContext({ getRangeAt: () => range } as unknown as Selection),
+    ).toBe("We measure strain in spacetime");
+    expect(isSingleWord("这是一个很长的句子")).toBe(false);
+  });
+
+  it("streams a sentence and cancels in-flight work when dismissed", async () => {
+    const stream = vi.fn().mockImplementation((_request, emit, signal) => {
+      emit("译文片段");
+      return new Promise((_resolve, reject) =>
+        signal.addEventListener("abort", () => reject(signal.reason)),
+      );
+    });
+    const dispose = init(
+      {
+        config: {
+          service: "chatgpt",
+          sourceLanguage: "auto",
+          targetLanguage: "zh-CN",
+          selection: { enabled: true },
+        } as FeatureContext["config"],
+        rule: { matches: ["<all_urls>"] },
+        translateText: vi.fn(),
+        translateParagraph: vi.fn(),
+        toggleTranslate: vi.fn(),
+        isTranslated: vi.fn(),
+      },
+      {
+        assistant: {
+          stream,
+          complete: vi.fn(),
+          supportsStreaming: async () => true,
+        },
+      },
+    );
+    document.dispatchEvent(
+      new CustomEvent("imt:translate-selection", {
+        detail: { text: "Measure the strain" },
+      }),
+    );
+    const card = document.querySelector('[data-imt="selection"]')!.shadowRoot!;
+    await vi.waitFor(() =>
+      expect(card.querySelector(".result")?.textContent).toBe("译文片段"),
+    );
+    expect(stream).toHaveBeenCalledTimes(1);
+    document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
+    expect(stream.mock.calls[0]![2].aborted).toBe(true);
     dispose();
   });
 

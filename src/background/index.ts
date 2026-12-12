@@ -176,7 +176,7 @@ browser.runtime.onMessage.addListener(
       case "getConfig":
         return loadConfig();
       case "setConfig":
-        return saveConfig(request.patch);
+        return saveConfig(request.patch, request.glossaryBeforeEdit);
       case "syncDriveGlossary":
         return syncDriveGlossary(request.connect);
       case "translate":
@@ -217,9 +217,10 @@ browser.runtime.onMessage.addListener(
           streaming: typeof service.onPartial === "function",
         }));
       case "openTranslationWorkspace":
-        return browser.tabs
-          .get(request.tabId)
-          .then((tab) => openTranslationWorkspace(tab))
+        return (sender.tab || request.tabId === undefined
+          ? Promise.resolve(sender.tab)
+          : browser.tabs.get(request.tabId))
+          .then((tab) => openTranslationWorkspace(tab, request.selection))
           .then(() => ({ opened: true }));
       default:
         return undefined;

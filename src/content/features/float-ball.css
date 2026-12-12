@@ -1,0 +1,141 @@
+.ball {
+  height: 36px;
+  width: 36px;
+  display: grid;
+  place-items: center;
+  font-size: 17px;
+  font-weight: 650;
+  padding: 0;
+  user-select: none;
+  touch-action: none;
+  cursor: grab;
+  background: var(--paper);
+  color: var(--accent);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  box-shadow: 0 2px 12px rgb(13 36 71 / 15%);
+  transition:
+    transform 0.18s,
+    opacity 0.18s,
+    background 0.18s;
+}
+.ball[aria-pressed="true"],
+.ball[aria-pressed="true"]:hover {
+  background: #355786;
+  border-color: #54719a;
+  color: white;
+}
+.ball:active {
+  cursor: grabbing;
+}
+:host([data-docked]:not(:hover):not(:focus-within))
+  .ball[aria-expanded="false"] {
+  transform: translateX(10px);
+  opacity: 0.78;
+}
+:host([data-side="left"][data-docked]:not(:hover):not(:focus-within))
+  .ball[aria-expanded="false"] {
+  transform: translateX(-10px);
+}
+.menu {
+  position: absolute;
+  width: min(246px, calc(100vw - 20px));
+  max-height: calc(100vh - 20px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 12px;
+  color: var(--ink);
+}
+.head,
+.foot,
+.modes,
+.themes button {
+  display: flex;
+  align-items: center;
+}
+.head,
+.foot {
+  justify-content: space-between;
+}
+.head {
+  font-size: 14px;
+  padding-inline-start: 5px;
+}
+.modes {
+  background: var(--tint);
+  border-radius: 10px;
+  padding: 3px;
+  gap: 2px;
+  margin: 7px 0 12px;
+}
+.modes button {
+  flex: 1;
+  font-size: 12px;
+  padding: 4px;
+}
+.modes [aria-pressed="true"] {
+  box-shadow: 0 1px 4px #1826341a;
+  background: var(--paper);
+  font-weight: 600;
+}
+.themes button {
+  width: 100%;
+  justify-content: flex-start;
+  gap: 9px;
+  margin-top: 2px;
+  padding: 7px 8px;
+  font-size: 13px;
+}
+.themes button[aria-pressed="true"]::after {
+  content: "✓";
+  margin-inline-start: auto;
+}
+.sample {
+  height: 17px;
+  width: 22px;
+  border-radius: 4px;
+  padding: 3px 4px;
+  display: grid;
+  align-content: center;
+  gap: 3px;
+  color: var(--muted);
+}
+.sample::before,
+.sample::after {
+  content: "";
+  height: 1.5px;
+  border-radius: 2px;
+  background: currentColor;
+}
+.sample::after {
+  width: 78%;
+}
+.immersive {
+  background: var(--soft);
+  color: var(--accent);
+}
+.academic {
+  background: #b4a38535;
+  border-left: 2px solid #a49479;
+  color: #99876b;
+}
+.foot {
+  border-top: 1px solid var(--line);
+  margin: 11px 0 -4px;
+  padding-top: 6px;
+}
+.foot button {
+  color: var(--muted);
+  font-size: 12px;
+}
+small {
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--muted);
+  padding-inline-start: 7px;
+}
+@media (prefers-reduced-motion: reduce) {
+  .ball {
+    transition: none;
+  }
+}

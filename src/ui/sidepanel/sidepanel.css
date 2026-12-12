@@ -810,3 +810,13 @@ body {
 .read-library-tools [aria-pressed="true"] {
   outline: 1px solid currentColor;
 }
+
+/* Keep the writing surface and chosen paper colour intact. */
+.side-shell .ui-button {border-radius:8px;transition:background-color .14s,border-color .14s,box-shadow .14s}
+.side-shell .ui-button:focus-visible {outline:2px solid var(--ui-accent);outline-offset:2px}
+.side-header .side-brand-mark {border:1px solid color-mix(in srgb,var(--ui-accent) 24%,transparent);border-radius:10px}
+.side-header h1 {letter-spacing:.025em}
+.side-font-controls {padding:2px;border-radius:10px}
+.side-shell :is(textarea, .side-math-text) {scrollbar-width:thin;scrollbar-color:var(--ui-border) transparent}
+.side-shell .ui-button-quiet:hover:not(:disabled) {background:var(--ui-accent-soft)}
+@media(prefers-reduced-motion:reduce){.side-shell .ui-button{transition:none}}

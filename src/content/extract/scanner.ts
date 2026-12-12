@@ -1,8 +1,5 @@
 import type { Paragraph, Rule } from "../../shared/types";
-import type {
-  AdvancedPageRule,
-  AdvancedParagraph,
-} from "../../shared/j-types";
+import type { AdvancedPageRule, AdvancedParagraph } from "../../shared/j-types";
 import { isBlockElement } from "./block-detect";
 import { encode } from "./placeholder";
 import { isPreLikeElement } from "./pre-like";
@@ -85,8 +82,17 @@ function isVisible(element: Element): boolean {
   return true;
 }
 
+// These nodes carry meaning but should never be sent as translatable prose.
+const protectedInline =
+  "math,mjx-container,.MathJax,.katex,.ltx_Math,.ltx_cite,.ltx_ref,abbr,sub,sup,[role=doc-noteref],[role=doc-biblioref],a[href^='#bib'],a[href^='#ref-']";
+
 function shouldSkipElement(element: Element, rule: Rule): boolean {
   if (!isVisible(element)) return true;
+  if (
+    element.matches(protectedInline) &&
+    !element.closest("[data-imt],[contenteditable]")
+  )
+    return false;
 
   let current: Element | null = element;
   while (current) {
@@ -110,6 +116,7 @@ function shouldSkipElement(element: Element, rule: Rule): boolean {
 
 function isStayOriginal(element: Element, rule: Rule): boolean {
   return (
+    element.matches(protectedInline) ||
     hasTag(element, rule.stayOriginalTags ?? []) ||
     matchesAny(element, rule.stayOriginalSelectors ?? [])
   );

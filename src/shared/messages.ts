@@ -36,6 +36,7 @@ export interface TranslateMessage {
   glossary?: GlossaryEntry[];
   context?: TranslationContext;
   priority?: "normal" | "viewport" | "interactive";
+  refresh?: boolean;
 }
 
 /** One streamed paragraph result. */
@@ -69,6 +70,7 @@ export interface GetConfigMessage {
 export interface SetConfigMessage {
   type: "setConfig";
   patch: ConfigPatch;
+  glossaryBeforeEdit?: GlossaryEntry[];
 }
 
 /** Notify extension contexts that configuration changed. */
@@ -224,7 +226,8 @@ export interface AssistantCapabilities {
 
 export interface OpenTranslationWorkspaceMessage {
   type: "openTranslationWorkspace";
-  tabId: number;
+  tabId?: number;
+  selection?: string;
 }
 
 export interface OpenTranslationWorkspaceResult {

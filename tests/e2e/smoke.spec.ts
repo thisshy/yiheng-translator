@@ -84,6 +84,7 @@ test.beforeAll(async () => {
 test.afterAll(async () => {
   await new Promise<void>((resolve, reject) => {
     server.close((error) => (error ? reject(error) : resolve()));
+    server.closeAllConnections();
   });
 });
 
@@ -138,26 +139,33 @@ async function selectMockService(
     const services = config.services as Record<string, unknown>;
     const google = services.google as Record<string, unknown> | undefined;
     if (
-      config.service !== "google" ||
+      config.service !== "chatgpt" ||
       google?.enabled !== true ||
       google.apiKey !== undefined
     ) {
-      throw new Error("Fresh-install Google defaults are invalid.");
+      throw new Error("Fresh-install service defaults are invalid.");
     }
     await api.storage.local.set({
       config: {
         ...config,
         ...configPatch,
         service: "mock",
+        sidePanel: {
+          ...(config.sidePanel as Record<string, unknown>),
+          service: "mock",
+        },
         services: {
           ...services,
           ...((configPatch.services as Record<string, unknown> | undefined) ??
             {}),
           mock: { kind: "mock", enabled: true },
         },
-        floatBall: { enabled: false, position: "right" },
+        floatBall: configPatch.floatBall ?? {
+          enabled: false,
+          position: "right",
+        },
         hover: { enabled: false, holdKey: "Alt" },
-        selection: { enabled: false },
+        selection: configPatch.selection ?? { enabled: false },
         input: { enabled: false, trigger: "//" },
         subtitle: {
           ...(config.subtitle as Record<string, unknown>),
@@ -385,9 +393,7 @@ test("loads the translation workspace and round-trips text through the mock serv
   try {
     await selectMockService(worker);
     const page = await context.newPage();
-    await page.goto(
-      `chrome-extension://${extensionId}/translator.html`,
-    );
+    await page.goto(`chrome-extension://${extensionId}/translator.html`);
     await page
       .getByRole("textbox", {
         name: /输入要翻译的文字|Enter text to translate/u,
@@ -452,6 +458,108 @@ test("scrolls a long translation in the result pane", async ({
     const formulaScroll = await scrollTop();
     await page.mouse.wheel(0, 300);
     await expect.poll(scrollTop).toBeGreaterThan(formulaScroll);
+  } finally {
+    await context.close();
+  }
+});
+
+test("reads and remembers a site without replacing paragraphs, then resets", async ({
+  playwright,
+}) => {
+  const { context, worker } = await launchExtension(playwright);
+  try {
+    await selectMockService(worker, {
+      floatBall: { enabled: true, position: "right" },
+      uiLanguage: "zh-CN",
+    });
+    const page = await context.newPage();
+    await page.goto(`${origin}/article.html`);
+    const ball = page.locator('[data-imt="float-ball"]');
+    await ball.locator(".ball").hover();
+    await ball.locator('[data-action="academic"]').click();
+    const first = page.locator('#first [data-imt="target"]');
+    await expect(first).toHaveClass(/imt-theme-academic/);
+    const node = await first.elementHandle();
+    await ball.locator('[data-action="minimal"]').click();
+    await expect(first).toHaveClass(/imt-theme-minimal/);
+    expect(await node!.evaluate((n) => n.isConnected)).toBe(true);
+    await ball.locator('[data-action="translation"]').click();
+    await expect(page.locator("#first .imt-source-hidden")).toBeHidden();
+    await page.reload();
+    await ball.locator(".ball").click();
+    await expect(first).toHaveClass(/imt-theme-minimal/);
+    await expect(page.locator("#first .imt-source-hidden")).toHaveCount(1);
+    await page.mouse.move(20, 20);
+    await ball.locator(".ball").hover();
+    await ball.locator('[data-action="reset"]').click();
+    await expect(first).toHaveClass(/imt-theme-immersive/);
+    await expect(page.locator("#first .imt-source-hidden")).toHaveCount(0);
+    await first.hover();
+    const tools = page.locator('[data-imt="paragraph-tools"]');
+    await expect(tools.locator(".toolbar")).toBeVisible();
+    await tools.locator('[data-action="redo"]').click();
+    await expect(first).toHaveText(/\[zh\]/);
+    await expect(page.locator("#first")).not.toHaveAttribute("data-imt-focus");
+  } finally {
+    await context.close();
+  }
+});
+
+test("selection stays visible at the viewport edge, saves a term and hands off raw math", async ({
+  playwright,
+}) => {
+  const { context, worker } = await launchExtension(playwright);
+  try {
+    await selectMockService(worker, {
+      selection: { enabled: true, triggerMode: "icon-click" },
+      uiLanguage: "zh-CN",
+    });
+    const page = await context.newPage();
+    await page.setViewportSize({ width: 380, height: 460 });
+    await page.goto(`${origin}/article.html`);
+    await expect
+      .poll(() => contentState(worker))
+      .toMatchObject({ ready: true });
+    const source = "The measured strain is $h^2$.";
+    await page.locator("#first").evaluate((element, text) => {
+      element.textContent = text;
+      element.style.cssText = "position:fixed;right:0;bottom:2px;margin:0";
+      const range = document.createRange();
+      range.selectNodeContents(element);
+      const selection = window.getSelection()!;
+      selection.removeAllRanges();
+      selection.addRange(range);
+      element.dispatchEvent(
+        new MouseEvent("mouseup", {
+          bubbles: true,
+          clientX: innerWidth - 1,
+          clientY: innerHeight - 5,
+        }),
+      );
+    }, source);
+    const card = page.locator('[data-imt="selection"]');
+    await card.locator(".trigger").click();
+    await expect(card.locator(".result math")).toHaveCount(1);
+    const box = (await card.locator(".panel").boundingBox())!;
+    expect(box.x).toBeGreaterThanOrEqual(7);
+    expect(box.x + box.width).toBeLessThanOrEqual(373);
+    expect(box.y + box.height).toBeLessThan(440);
+    await card.locator('[data-action="pin"]').click();
+    await page.mouse.click(12, 12);
+    await expect(card.locator(".panel")).toBeVisible();
+    await card.locator('[data-action="term"]').click();
+    await card.locator('[name="source"]').fill("strain");
+    await card.locator('[name="target"]').fill("应变");
+    await card.locator('[data-action="save"]').click();
+    await expect(card.locator(".status")).toHaveText("已加入术语表");
+    await expect(card.locator('[data-action="open"]')).toBeVisible();
+    const next = context.waitForEvent("page");
+    await card.locator('[data-action="open"]').click();
+    const workspace = await next;
+    await expect(workspace.locator("#side-source")).toHaveValue(source);
+    await page.bringToFront();
+    await page.keyboard.press("Escape");
+    await expect(card).toHaveCount(0);
   } finally {
     await context.close();
   }

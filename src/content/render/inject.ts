@@ -3,6 +3,9 @@ import type { Paragraph, Rule, TranslationMode } from "../../shared/types";
 import themeCss from "./themes.css?raw";
 
 export type TranslationTheme =
+  | "immersive"
+  | "academic"
+  | "minimal"
   | "none"
   | "underline"
   | "dashed"
@@ -314,6 +317,11 @@ export function renderTranslation(
   fragment: DocumentFragment,
   options: RenderTranslationOptions,
 ): HTMLElement {
+  // Maintain the reading position when an earlier, off-screen result grows.
+  const view = paragraph.container.ownerDocument.defaultView;
+  const before = view?.scrollY
+    ? paragraph.container.getBoundingClientRect().bottom
+    : undefined;
   const state = newState(paragraph);
   const target = paragraph.container.ownerDocument.createElement(
     options.wrapperTag,
@@ -325,6 +333,10 @@ export function renderTranslation(
   applyTargetStyle(target, options.style);
   appendTarget(paragraph, target, options.prefix, state);
   applyMode(state, options.mode);
+  if (view && before !== undefined && before < 0) {
+    const delta = paragraph.container.getBoundingClientRect().bottom - before;
+    if (Math.abs(delta) > 1) view.scrollBy({ top: delta, behavior: "instant" });
+  }
   return target;
 }
 
@@ -433,7 +445,10 @@ export function setMode(
 }
 
 /** Toggle learning-mode blur without changing the selected translation theme. */
-export function setMask(root: Document | ShadowRoot | Element, enabled: boolean): void {
+export function setMask(
+  root: Document | ShadowRoot | Element,
+  enabled: boolean,
+): void {
   const element =
     root instanceof Document
       ? root.documentElement

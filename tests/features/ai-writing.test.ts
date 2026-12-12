@@ -83,6 +83,7 @@ describe("AI writing", () => {
         text: "improve",
         instruction: "Custom instruction",
       }),
+      undefined,
     );
     shadow.querySelector<HTMLButtonElement>('[data-command="insert"]')!.click();
     expect(input.value).toBe("Please refine this sentence.");

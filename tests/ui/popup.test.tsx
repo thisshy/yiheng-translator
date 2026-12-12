@@ -149,7 +149,7 @@ describe("Popup", () => {
     });
     fireEvent.click(screen.getByRole("menuitem", { name: "反馈" }));
     expect(browserMock.tabs.create).toHaveBeenCalledWith({
-      url: "https://github.com/ymcwiki/open-immersive-translate/issues",
+      url: "https://github.com/thisshy/yiheng-translator/issues",
     });
     fireEvent.click(screen.getByRole("menuitem", { name: "翻译本地 PDF" }));
     expect(browserMock.tabs.create).toHaveBeenCalledWith({

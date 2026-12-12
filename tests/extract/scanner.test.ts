@@ -1,3 +1,4 @@
+import { decodePlaceholders } from "../../src/content/extract/placeholder";
 import { beforeEach, describe, expect, it } from "vitest";
 
 import {
@@ -33,6 +34,25 @@ function texts(html: string, overrides: Partial<Rule> = {}): string[] {
 describe("paragraph scanner fixtures", () => {
   beforeEach(() => {
     document.body.replaceChildren();
+  });
+
+  it("keeps equations, references and abbreviations intact inside an academic paragraph", () => {
+    const doc = load(
+      '<p>At $f_{1}$ the <abbr>BNS</abbr> signal <span class="katex">E=mc²</span> agrees with <a href="#bib1">[1]</a> and [2–4].</p>',
+    );
+    const [para] = extractParagraphs(doc.body, rule());
+    expect(para!.text).toBe(
+      "At {1} the {2} signal {3} agrees with {4} and {5}.",
+    );
+    const out = decodePlaceholders(
+      "在 {1} 处，{2} 信号 {3} 与 {4} 和 {5} 一致。",
+      para!.placeholders,
+      { open: "{", close: "}" },
+    );
+    expect(out.textContent).toBe(
+      "在 $f_{1}$ 处，BNS 信号 E=mc² 与 [1] 和 [2–4] 一致。",
+    );
+    expect(out.querySelector("a")?.getAttribute("href")).toBe("#bib1");
   });
 
   it("extracts a GitHub issue body without its code block", () => {

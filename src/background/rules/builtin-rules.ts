@@ -210,6 +210,10 @@ const arxiv: Rule = {
   selectors: [
     "blockquote.abstract",
     ".abstract.mathjax",
+    ".ltx_abstract",
+    ".ltx_title",
+    ".ltx_para",
+    ".ltx_caption",
     ".list-title",
     ".list-authors",
     ".list-comments",

@@ -41,6 +41,7 @@ import {
   setMask as setRenderedMask,
   setMode as setRenderedMode,
 } from "../render/inject";
+import type { SiteReading } from "../features/context";
 import { controllerT } from "./i18n";
 import {
   installEditableTranslations,
@@ -88,6 +89,7 @@ export class TranslationController implements PageControllerActions {
   private videoSubtitlePreTranslation: boolean;
   private runtimeService?: string;
   private runtimeMode?: TranslationMode;
+  private siteReading?: SiteReading;
   private destroyed = false;
   private sequence = 0;
   private generation = 0;
@@ -176,8 +178,57 @@ export class TranslationController implements PageControllerActions {
 
   setMode(mode: TranslationMode): void {
     this.runtimeMode = mode;
-    this.config = { ...this.config, translationMode: mode };
     setRenderedMode(document, mode);
+  }
+
+  readingState() {
+    return {
+      mode: this.currentMode(),
+      theme: this.currentTheme(),
+      saved: !!this.siteReading,
+    };
+  }
+
+  setSiteReading(value: SiteReading | undefined): void {
+    this.siteReading = value;
+    this.runtimeMode = undefined;
+    this.refreshAppearance();
+  }
+
+  refreshAppearance(): void {
+    setRenderedMode(document, this.currentMode());
+    const theme = this.currentTheme();
+    for (const paragraph of this.paragraphs.values()) {
+      const target = paragraph.container.querySelector(
+        ':scope > [data-imt="target"]',
+      );
+      if (!target) continue;
+      for (const name of Array.from(target.classList)) {
+        if (name.startsWith("imt-theme-")) target.classList.remove(name);
+      }
+      target.classList.add("imt-theme-" + theme);
+    }
+  }
+
+  original(container: Element): string {
+    const paragraph = this.paragraphs.get(
+      container.getAttribute("data-imt-id") ?? "",
+    );
+    return (
+      paragraph?.nodes
+        .map((node) => node.textContent ?? "")
+        .join("")
+        .trim() ?? ""
+    );
+  }
+
+  retranslate(container: Element): void {
+    const id = container.getAttribute("data-imt-id");
+    const paragraph = id ? this.paragraphs.get(id) : undefined;
+    if (!paragraph || !this.renderedIds.delete(paragraph.id)) return;
+    if (paragraph.preformatted)
+      void this.translatePreformatted(paragraph, "interactive", true);
+    else void this.requestParagraphs([paragraph], "interactive", true);
   }
 
   toggleOnlyTranslation(): void {
@@ -347,6 +398,7 @@ export class TranslationController implements PageControllerActions {
   private currentMode(): TranslationMode {
     return (
       this.runtimeMode ??
+      this.siteReading?.mode ??
       resolveTranslationMode(
         this.config,
         this.rule,
@@ -357,10 +409,9 @@ export class TranslationController implements PageControllerActions {
   }
 
   private currentTheme(): string {
-    return resolveTranslationTheme(
-      this.config,
-      this.rule,
-      window.location.href,
+    return (
+      this.siteReading?.theme ??
+      resolveTranslationTheme(this.config, this.rule, window.location.href)
     );
   }
 
@@ -498,6 +549,7 @@ export class TranslationController implements PageControllerActions {
   private requestParagraphs(
     paragraphs: readonly AdvancedParagraph[],
     priority: TranslationPriority,
+    refresh = false,
   ): Promise<void> {
     for (const paragraph of paragraphs) {
       this.pendingIds.add(paragraph.id);
@@ -512,6 +564,7 @@ export class TranslationController implements PageControllerActions {
       from: this.config.sourceLanguage,
       to: this.config.targetLanguage,
       service: this.runtimeService ?? this.rule.service ?? this.config.service,
+      ...(refresh ? { refresh: true } : {}),
       glossary: this.glossary(),
       context: this.context(),
       priority,
@@ -530,6 +583,7 @@ export class TranslationController implements PageControllerActions {
   private async translatePreformatted(
     paragraph: AdvancedParagraph,
     priority: TranslationPriority,
+    refresh = false,
   ): Promise<void> {
     const generation = this.generation;
     this.pendingIds.add(paragraph.id);
@@ -550,6 +604,7 @@ export class TranslationController implements PageControllerActions {
             this.config.sourceLanguage,
             this.config.targetLanguage,
             priority,
+            refresh,
           );
         },
         { concurrency: this.config.immediateTranslationConcurrency ?? 4 },
@@ -576,6 +631,7 @@ export class TranslationController implements PageControllerActions {
     from: string,
     to: string,
     priority: TranslationPriority,
+    refresh = false,
   ): Promise<string> {
     const id = `text-${Date.now().toString(36)}-${++this.sequence}`;
     const requestId = this.newRequestId();
@@ -586,6 +642,7 @@ export class TranslationController implements PageControllerActions {
       from: normalizeLang(from),
       to: normalizeLang(to),
       service: this.runtimeService ?? this.rule.service ?? this.config.service,
+      ...(refresh ? { refresh: true } : {}),
       glossary: this.glossary(),
       context: this.context(),
       priority,
