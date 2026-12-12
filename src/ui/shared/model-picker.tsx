@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "preact/hooks";
+import { showChatgptModel } from "../../shared/chatgpt-models";
 import { sendToBackground } from "../../shared/messages";
 import { Button } from "./components";
 import { t } from "./i18n";
@@ -32,8 +33,8 @@ export function ModelPicker({
   const expanded = open && !disabled && models.length > 0;
   const label = t("common.chooseModel");
   const choices =
-    serviceId === "chatgpt" && accountModels.length
-      ? [...new Set([...accountModels, ...models])]
+    serviceId === "chatgpt"
+      ? [...new Set([...accountModels, ...models])].filter(showChatgptModel)
       : models;
 
   // Show built-ins immediately. The worker shares its cached catalog with translation.

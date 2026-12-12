@@ -302,17 +302,24 @@ describe("Options", () => {
     expect(screen.getByText("从 Codex CLI 导入")).toBeTruthy();
   });
 
-  it("combines built-in and account models only when opened without changing the user's selection", async () => {
+  it("filters old ChatGPT suggestions and accepts future versions without changing the selection", async () => {
     stored.services.chatgpt = {
       ...stored.services.chatgpt!,
       model: "gpt-6.2-sol",
-      models: ["custom-model"],
+      models: ["custom-model", "gpt-5.6-sol"],
       reasoningEffort: "high",
     };
     browserMock.runtime.sendMessage.mockImplementation(
-      async (message: { type?: string }) => message.type === "chatgptOauth.models"
-        ? ["account-model", "gpt-6.3-astra"]
-        : { state: "logged_out" },
+      async (message: { type?: string }) =>
+        message.type === "chatgptOauth.models"
+          ? [
+              "gpt-7-test",
+              "gpt-6.10-test",
+              "gpt-6.3-astra",
+              "gpt-6.1-terra",
+              "gpt-6-astra",
+            ]
+          : { state: "logged_out" },
     );
     render(<Options />);
     await screen.findByRole("heading", { name: "基本", level: 2 });
@@ -321,15 +328,32 @@ describe("Options", () => {
       target: { value: "chatgpt" },
     });
     const trigger = await screen.findByRole("button", { name: "选择模型" });
-    expect(browserMock.runtime.sendMessage).not.toHaveBeenCalledWith({ type: "chatgptOauth.models" });
+    expect(browserMock.runtime.sendMessage).not.toHaveBeenCalledWith({
+      type: "chatgptOauth.models",
+    });
     fireEvent.click(trigger);
     const choices = within(screen.getByRole("list", { name: "选择模型" }));
-    await choices.findByText("account-model");
-    for (const name of ["gpt-6.3-astra", "gpt-6.2-astra", "gpt-6.1-terra", "custom-model"]) {
+    await choices.findByText("gpt-7-test");
+    for (const name of [
+      "gpt-6.10-test",
+      "gpt-6.3-astra",
+      "gpt-6.2-astra",
+      "custom-model",
+    ]) {
       expect(choices.getAllByText(name)).toHaveLength(1);
     }
-    expect(choices.getByRole("button", {name: "gpt-6.2-sol"}).getAttribute("aria-current")).toBe("true");
-    expect(stored.services.chatgpt).toMatchObject({model:"gpt-6.2-sol",reasoningEffort:"high"});
+    for (const name of ["gpt-6.1-terra", "gpt-6-astra", "gpt-5.6-sol"]) {
+      expect(choices.queryByText(name)).toBeNull();
+    }
+    expect(
+      choices
+        .getByRole("button", { name: "gpt-6.2-sol" })
+        .getAttribute("aria-current"),
+    ).toBe("true");
+    expect(stored.services.chatgpt).toMatchObject({
+      model: "gpt-6.2-sol",
+      reasoningEffort: "high",
+    });
   });
 
   it("writes ChatGPT reasoning settings and hides unsupported max options", async () => {

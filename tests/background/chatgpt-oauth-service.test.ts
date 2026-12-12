@@ -169,6 +169,28 @@ describe("ChatgptOauthService", () => {
     });
   });
 
+  it("discovers new account models after the daily cache expires", async () => {
+    const tokens = storedTokens(
+      jwt({ exp: Math.floor(Date.now() / 1_000) + 3_600 }),
+    );
+    state.stored[CHATGPT_AUTH_STORAGE_KEY] = { tokens };
+    const cache = { models: ["gpt-6.2-sol"], fetchedAt: Date.now() };
+    state.stored[CHATGPT_MODELS_STORAGE_KEY] = cache;
+    const fetchMock = vi.fn(async () =>
+      Response.json({
+        models: [{ slug: "gpt-7-test" }, { slug: "gpt-6.2-sol" }],
+      }),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+
+    await expect(getChatgptModels()).resolves.toEqual(cache.models);
+    expect(fetchMock).not.toHaveBeenCalled();
+    cache.fetchedAt -= 24 * 60 * 60 * 1_000;
+    await expect(getChatgptModels()).resolves.toContain("gpt-7-test");
+    await expect(getChatgptModels()).resolves.toContain("gpt-7-test");
+    expect(fetchMock).toHaveBeenCalledOnce();
+  });
+
   it("sends the Responses API body and maps a streamed YAML batch", async () => {
     const accessToken = jwt({
       exp: Math.floor(Date.now() / 1_000) + 3_600,
