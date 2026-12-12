@@ -1032,6 +1032,75 @@ describe("SidePanel", () => {
     expect(assistant.complete).not.toHaveBeenCalled();
   });
 
+  it("stops an overload countdown and resumes only unfinished paragraphs after reopening", async () => {
+    const calls: string[] = [];
+    const assistant: AssistantClient = {
+      ...idleAssistant(),
+      supportsStreaming: async () => true,
+      stream: async ({ text }, partial) => {
+        calls.push(text);
+        if (calls.length === 2) {
+          partial("半句");
+          throw new Error(
+            "Our servers are currently overloaded. Please try again later.",
+          );
+        }
+        return text === "first"
+          ? "甲\n\n附注"
+          : text === "second"
+            ? "乙"
+            : "丙";
+      },
+    };
+    const view = render(<SidePanel assistant={assistant} />);
+    const source = await screen.findByLabelText("输入要翻译的文字");
+    fireEvent.input(source, { target: { value: "first\n\nsecond\n\nthird" } });
+    fireEvent.keyDown(source, { key: "Enter", ctrlKey: true });
+    await screen.findByText(/第 2\/3 段暂时中断/);
+    fireEvent.click(screen.getByRole("button", { name: "停止" }));
+    await waitFor(() =>
+      expect(session.kSidePanelDraft).toMatchObject({
+        output: "甲\n\n附注\n\n半句",
+        progress: { ends: [5], total: 3 },
+      }),
+    );
+    expect(storage.kSidePanelHistory).toEqual([]);
+    view.unmount();
+    render(<SidePanel assistant={assistant} />);
+    fireEvent.click(await screen.findByRole("button", { name: "继续翻译" }));
+    await waitFor(() =>
+      expect(storage.kSidePanelHistory).toMatchObject([
+        {
+          translation: "甲\n\n附注\n\n乙\n\n丙",
+          reading: {
+            pairs: [
+              { source: "first", translation: "甲\n\n附注" },
+              { source: "second", translation: "乙" },
+              { source: "third", translation: "丙" },
+            ],
+          },
+        },
+      ]),
+    );
+    expect(calls).toEqual(["first", "second", "second", "third"]);
+  });
+
+  it("discards stale progress when the source changes", async () => {
+    const assistant = idleAssistant();
+    vi.mocked(assistant.complete)
+      .mockResolvedValueOnce("甲")
+      .mockRejectedValueOnce(new Error("Unavailable model"));
+    render(<SidePanel assistant={assistant} />);
+    const source = await screen.findByLabelText("输入要翻译的文字");
+    fireEvent.input(source, { target: { value: "one\n\ntwo" } });
+    fireEvent.keyDown(source, { key: "Enter", ctrlKey: true });
+    await screen.findByText("从第 2 段继续");
+    fireEvent.input(source, { target: { value: "new\n\ntwo" } });
+    fireEvent.click(await screen.findByRole("button", { name: "翻译文字" }));
+    await waitFor(() => expect(assistant.complete).toHaveBeenCalledTimes(4));
+    expect(vi.mocked(assistant.complete).mock.calls[2]?.[0].text).toBe("new");
+  });
+
   it("shows the specific error and retries only when requested", async () => {
     const assistant = idleAssistant();
     vi.mocked(assistant.complete)

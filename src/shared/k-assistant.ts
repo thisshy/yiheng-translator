@@ -39,6 +39,25 @@ interface AssistantPortResponse {
   text?: string;
   done: boolean;
   error?: string;
+  retryable?: boolean;
+  retryAfter?: number;
+}
+
+export class AssistantError extends Error {
+  constructor(
+    message: string,
+    readonly retryable?: boolean,
+    readonly retryAfter?: number,
+  ) {
+    super(message);
+  }
+}
+
+/** ChatGPT can send a terminal overload event inside a successful HTTP stream. */
+export function isServiceOverloaded(message: string): boolean {
+  return /\boverloaded\b|\bserver_overloaded\b|(?:服务器|服务)(?:当前|暂时)?(?:过载|繁忙)/i.test(
+    message,
+  );
 }
 
 interface RuntimePort {
@@ -120,7 +139,13 @@ function requestOverPort(
       const partial = message as unknown as AssistantPortResponse;
       if (partial.requestId !== requestId) return;
       if (partial.error) {
-        finish(new Error(partial.error));
+        finish(
+          new AssistantError(
+            partial.error,
+            partial.retryable,
+            partial.retryAfter,
+          ),
+        );
         return;
       }
       if (typeof partial.text === "string") {

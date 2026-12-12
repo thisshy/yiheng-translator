@@ -18,6 +18,7 @@ import {
 } from "../../shared/chatgpt-models";
 import {
   createAssistantClient,
+  isServiceOverloaded,
   runAssistant,
   type AssistantChatMessage,
   type AssistantClient,
@@ -76,7 +77,14 @@ import {
   hasPaperTitle,
 } from "./reading-view";
 import { useSelectionAlignment } from "./selection-alignment";
-import { loadDraft, saveDraft, type TextTool } from "./state";
+import {
+  loadDraft,
+  saveDraft,
+  translationSettings,
+  type TranslationProgress,
+  type TextTool,
+} from "./state";
+import { translateWithRetry, type RetryWait } from "./translation-retry";
 import "../shared/styles.css";
 import "./sidepanel.css";
 import "./workbench.css";
@@ -130,6 +138,8 @@ export function SidePanel({
   const [resultSource, setResultSource] = useState("");
   const [tool, setTool] = useState<TextTool>("translate");
   const [working, setWorking] = useState(false);
+  const [progress, setProgress] = useState<TranslationProgress>();
+  const [retryWait, setRetryWait] = useState<RetryWait>();
   const [history, setHistory] = useState<TranslationHistoryItem[]>([]);
   const [reading, setReading] = useState<ReadingResult | null>(null);
   const [focusMode, setFocusMode] = useState(false);
@@ -254,9 +264,11 @@ export function SidePanel({
         setOutput(draft.output);
         setResultSource(draft.resultSource);
         setTool(draft.tool);
+        setProgress(draft.progress);
         setReading(draft.reading ?? null);
         if (
           draft.reading === undefined &&
+          !draft.progress &&
           draft.tool === "translate" &&
           draft.output &&
           draft.resultSource === draft.source.trim()
@@ -300,6 +312,8 @@ export function SidePanel({
       controller.current?.abort();
       controller.current = undefined;
       setWorking(false);
+      setRetryWait(undefined);
+      setProgress(undefined);
       setReading(null);
       setSelectedTerm(undefined);
       setUndoPdf(undefined);
@@ -339,12 +353,42 @@ export function SidePanel({
     };
   }, []);
   const streamingImage = !!attachment && working;
+  const hasProgress = !!progress;
+  const progressSettings = useMemo(
+    () =>
+      config && hasProgress
+        ? translationSettings(config, resultSource)
+        : undefined,
+    [config, hasProgress, resultSource],
+  );
+  const resumable =
+    progress &&
+    !attachment &&
+    !reading &&
+    tool === "translate" &&
+    resultSource === source.trim() &&
+    progress.settings === progressSettings
+      ? progress
+      : undefined;
+  useEffect(() => {
+    if (config && draftReady && !working && progress && !resumable) {
+      setProgress(undefined);
+      if (retryTool === "translate") setFailure(undefined);
+    }
+  }, [config, draftReady, working, progress, resumable, retryTool]);
+  // Save at paragraph boundaries, not on every streaming token. Keep an
+  // unfinished preview in the draft when the user stops or the request fails.
+  const draftOutput =
+    working && activeTab === "translate" && progress
+      ? output.slice(0, progress.ends.at(-1) ?? 0)
+      : output;
   useEffect(() => {
     if (!draftReady || isSample(reading)) return;
     const save = () => {
       void saveDraft({
         source,
-        output,
+        output: draftOutput,
+        progress,
         resultSource,
         tool,
         reading,
@@ -372,7 +416,8 @@ export function SidePanel({
   }, [
     streamingImage,
     source,
-    output,
+    draftOutput,
+    progress,
     resultSource,
     tool,
     attachment,
@@ -410,6 +455,7 @@ export function SidePanel({
   const sourceHasMath = !streamingImage && hasMath(sourceText);
   const fresh =
     !working &&
+    !progress &&
     tool === "translate" &&
     !!output &&
     resultSource === sourceText.trim();
@@ -695,6 +741,9 @@ export function SidePanel({
       setFailure(t("side.imageService"));
       return;
     }
+    const textTranslation = nextTool === "translate" && !attachment;
+    const resume =
+      textTranslation && text === resultSource ? resumable : undefined;
     edited.current = true;
     const task = new AbortController();
     controller.current = task;
@@ -706,7 +755,8 @@ export function SidePanel({
     setFailure(undefined);
     setNotice(undefined);
     setTool(nextTool);
-    setOutput("");
+    if (!resume) setOutput("");
+    if (!textTranslation) setProgress(undefined);
     if (attachment) setImageOriginal("");
     setResultSource(text);
     const instructions = {
@@ -744,13 +794,17 @@ export function SidePanel({
       setOutput(parsed.translation);
     };
     try {
-      const parts =
-        nextTool === "translate" && !attachment
-          ? paragraphs(text)
-          : [request.text];
-      const pairs: ParagraphPair[] = [];
-      let result = "";
-      for (const part of parts) {
+      const parts = textTranslation ? paragraphs(text) : [request.text];
+      const ends = resume?.ends.slice() ?? [];
+      const pairs: ParagraphPair[] = ends.map((end, i) => ({
+        source: parts[i]!,
+        translation: output.slice(i ? ends[i - 1]! + 2 : 0, end),
+      }));
+      const settings = textTranslation ? translationSettings(config, text) : "";
+      if (textTranslation)
+        setProgress({ settings, total: parts.length, ends: ends.slice() });
+      let result = output.slice(0, ends.at(-1) ?? 0);
+      for (const part of parts.slice(ends.length)) {
         task.signal.throwIfAborted();
         const terms =
           nextTool === "translate" && !attachment
@@ -766,23 +820,34 @@ export function SidePanel({
             ". Return only the translation, preserving formulas. Use these glossary entries where applicable: " +
             JSON.stringify(terms.map((e) => [e.k, e.v]));
         const prefix = result ? result + "\n\n" : "";
-        const translated = await runAssistant(
-          client,
-          partRequest,
-          (partial) => {
-            if (task.signal.aborted || !mounted.current) return;
-            if (attachment) {
-              pendingImage = partial;
-              imageTimer ??= window.setTimeout(previewImage, 100);
-            } else setOutput(prefix + partial);
-          },
-          task.signal,
-        );
+        const run = () =>
+          runAssistant(
+            client,
+            partRequest,
+            (partial) => {
+              if (task.signal.aborted || !mounted.current) return;
+              if (attachment) {
+                pendingImage = partial;
+                imageTimer ??= window.setTimeout(previewImage, 100);
+              } else setOutput(prefix + partial);
+            },
+            task.signal,
+          );
+        const translated = textTranslation
+          ? await translateWithRetry(run, task.signal, (wait) => {
+              if (mounted.current && controller.current === task)
+                setRetryWait(wait);
+            })
+          : await run();
         if (task.signal.aborted || !mounted.current) return;
         if (!attachment && nextTool === "translate" && !translated.trim())
           throw new Error(t("read.emptyTranslation"));
         result = prefix + translated;
         pairs.push({ source: part, translation: translated });
+        if (textTranslation && pairs.length < parts.length) {
+          ends.push(result.length);
+          setProgress({ settings, total: parts.length, ends: ends.slice() });
+        }
         if (!attachment) setOutput(result);
       }
       if (task.signal.aborted || !mounted.current) return;
@@ -803,6 +868,7 @@ export function SidePanel({
           });
       } else if (nextTool === "translate") {
         const record = { from: language, to: targetLanguage, pairs };
+        setProgress(undefined);
         setReading(record);
         const item = {
           source: text,
@@ -829,7 +895,12 @@ export function SidePanel({
         }
         if (task.signal.aborted) setNotice(t("side.stopped"));
         else {
-          setFailure(errorText(cause));
+          const message = errorText(cause);
+          setFailure(
+            textTranslation && isServiceOverloaded(message)
+              ? t("side.overloaded")
+              : message,
+          );
           setRetryTool(nextTool);
         }
       }
@@ -837,7 +908,10 @@ export function SidePanel({
       window.clearTimeout(imageTimer);
       if (controller.current === task) {
         controller.current = undefined;
-        if (mounted.current) setWorking(false);
+        if (mounted.current) {
+          setRetryWait(undefined);
+          setWorking(false);
+        }
       }
     }
   };
@@ -977,6 +1051,19 @@ export function SidePanel({
     setPreviewColor(undefined);
   };
   const failureText = failure ?? error?.message;
+  const canResume = !!resumable?.ends.length;
+  const currentParagraph = (progress?.ends.length ?? 0) + 1;
+  const actionLabel = working
+    ? retryWait
+      ? t("side.retryIn", { seconds: retryWait.seconds })
+      : progress && progress.total > 1
+        ? t("side.progress", { n: currentParagraph, total: progress.total })
+        : t("side.working")
+    : attachment
+      ? t("side.imageAction")
+      : canResume
+        ? t("side.resume")
+        : undefined;
   const loadImage = async (
     read: () => Promise<ImageAttachment>,
   ): Promise<void> => {
@@ -1837,20 +1924,10 @@ export function SidePanel({
                   disabled={
                     working || imageLoading || (!source.trim() && !attachment)
                   }
-                  aria-label={
-                    working
-                      ? t("side.working")
-                      : attachment
-                        ? t("side.imageAction")
-                        : t("side.translateAction")
-                  }
+                  aria-label={actionLabel ?? t("side.translateAction")}
                   onClick={() => void execute()}
                 >
-                  {working
-                    ? t("side.working")
-                    : attachment
-                      ? t("side.imageAction")
-                      : t("side.translate")}
+                  {actionLabel ?? t("side.translate")}
                   {!working && (
                     <kbd class="side-shortcut" title={t("side.shortcut")}>
                       {keyName}
@@ -2334,9 +2411,26 @@ export function SidePanel({
           onCopy={copyText}
         />
       )}
+      {retryWait && progress && activeTab === "translate" && (
+        <p class="side-feedback" role="status">
+          {t("side.retryStatus", {
+            n: currentParagraph,
+            total: progress.total,
+            attempt: retryWait.attempt,
+            limit: retryWait.limit,
+          })}
+        </p>
+      )}
       {failureText && (
         <div class="side-feedback side-error" role="alert">
-          <strong>{t("side.errorTitle")}</strong>
+          <strong>
+            {retryTool === "translate" && resumable && canResume
+              ? t("side.savedProgress", {
+                  done: resumable.ends.length,
+                  total: resumable.total,
+                })
+              : t("side.errorTitle")}
+          </strong>
           <p>{failureText}</p>
           {activeTab === "translate" &&
             retryTool &&
@@ -2345,7 +2439,9 @@ export function SidePanel({
                 disabled={working}
                 onClick={() => void execute(retryTool)}
               >
-                {t("side.retry")}
+                {retryTool === "translate" && canResume
+                  ? t("side.resumeAt", { n: currentParagraph })
+                  : t("side.retry")}
               </Button>
             )}
         </div>

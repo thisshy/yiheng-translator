@@ -10,7 +10,8 @@ Click the toolbar icon to open the workspace in a browser tab. Clicking again in
 - Explain, polish and summarize use the same result area. Conversation, PDF, subtitle files, shortcuts and configuration import/export remain accessible through **更多工具**.
 - Text translation uses `sidePanel.service` and `sidePanel.targetLanguage`, falling back to the main configuration. The page tab displays and edits the separate main service/language used for webpage translation (site rules may override it).
 - Current text, image attachment and result are restored after closing/reopening the workspace during the browser session through `storage.session`. Completed text translation history remains in local storage; screenshots are not added to permanent history. Chat transcripts remain in memory.
-- **停止** aborts the active request and keeps partial output. Started streaming requests are never silently retried as another complete request. Only a model error offers a model retry; clipboard or settings errors do not resubmit text.
+- **停止** cancels the request or retry countdown and keeps partial output. When the service is temporarily unavailable, text translation automatically retries just the interrupted paragraph after 3 s and 8 s. Longer server delays take precedence up to 60 s. Beyond that, translation waits for a manual retry. Images, writing and chat have no automatic retries.
+- **继续翻译** (or Ctrl+Enter) resumes at the first unfinished paragraph in the current session draft. A new attempt replaces the partial paragraph. Completed paragraphs survive closing and reopening the workspace in the same session. Changing the text, languages, translation service, model or matching glossary entries invalidates the checkpoint. History only receives complete translations.
 
 The toolbar action opens `translator.html`. Webpage controls and screenshots use the opener tab. Reload the unpacked extension once after updating its installed files.
 

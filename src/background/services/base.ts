@@ -199,6 +199,17 @@ export async function fetchWithTimeout(
   }
 }
 
+export function retryAfterSeconds(response: Response): number | undefined {
+  const value = response.headers?.get("Retry-After")?.trim();
+  if (!value) return undefined;
+  const seconds = Number(value);
+  if (Number.isFinite(seconds) && seconds >= 0) return Math.ceil(seconds);
+  const date = Date.parse(value);
+  return Number.isNaN(date)
+    ? undefined
+    : Math.max(0, Math.ceil((date - Date.now()) / 1_000));
+}
+
 /** Convert an HTTP failure into a stable service error. */
 export async function responseError(
   response: Response,
@@ -211,8 +222,13 @@ export async function responseError(
     // The status still carries enough information to classify the error.
   }
 
+  const retryAfter =
+    response.status === 429 || response.status >= 500
+      ? retryAfterSeconds(response)
+      : undefined;
   const details: JsonValue = {
     status: response.status,
+    ...(retryAfter !== undefined ? { retryAfter } : {}),
     ...(body ? { body } : {}),
   };
   if (response.status === 401 || response.status === 403) {

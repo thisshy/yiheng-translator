@@ -4,6 +4,7 @@ import { init as initPdfInterception } from "../pdf/intercept";
 import { loadConfig, onConfigChange, saveConfig } from "../shared/config";
 import {
   ASSISTANT_PORT_NAME,
+  isServiceOverloaded,
   type AssistantRequest,
 } from "../shared/k-assistant";
 import {
@@ -217,9 +218,11 @@ browser.runtime.onMessage.addListener(
           streaming: typeof service.onPartial === "function",
         }));
       case "openTranslationWorkspace":
-        return (sender.tab || request.tabId === undefined
-          ? Promise.resolve(sender.tab)
-          : browser.tabs.get(request.tabId))
+        return (
+          sender.tab || request.tabId === undefined
+            ? Promise.resolve(sender.tab)
+            : browser.tabs.get(request.tabId)
+        )
           .then((tab) => openTranslationWorkspace(tab, request.selection))
           .then(() => ({ opened: true }));
       default:
@@ -309,11 +312,26 @@ browser.runtime.onConnect.addListener((port) => {
       })
       .catch((error: unknown) => {
         if (!disconnected) {
+          const failure = error instanceof TranslateError ? error : undefined;
+          const details = failure?.details;
           port.postMessage({
             type: "assistantPartial",
             requestId,
             done: true,
             error: error instanceof Error ? error.message : String(error),
+            // Forward retry hints only, never raw service response bodies.
+            retryable:
+              failure &&
+              (failure.retryable ||
+                (failure.kind === "network" &&
+                  isServiceOverloaded(failure.message))),
+            retryAfter:
+              details &&
+              typeof details === "object" &&
+              "retryAfter" in details &&
+              typeof details.retryAfter === "number"
+                ? details.retryAfter
+                : undefined,
           });
         }
       })
