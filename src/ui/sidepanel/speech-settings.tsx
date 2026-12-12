@@ -19,7 +19,7 @@ function normalize(value: unknown): SpeechConfig {
   const config = value as Partial<SpeechConfig> | undefined;
   return {
     provider: config?.provider === "doubao" ? "doubao" : "system",
-    apiKey: typeof config?.apiKey === "string" ? config.apiKey : "",
+    apiKey: typeof config?.apiKey === "string" ? config.apiKey.trim() : "",
     speaker:
       typeof config?.speaker === "string" && config.speaker.trim()
         ? config.speaker.trim()
@@ -95,7 +95,7 @@ export function SpeechSettings() {
             hint={
               config.apiKey
                 ? "已配置，留空保留现有凭证。"
-                : "填入火山引擎豆包语音控制台的 API Key。"
+                : "未配置密钥时自动使用系统语音。"
             }
           >
             <input

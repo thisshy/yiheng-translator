@@ -743,6 +743,91 @@ describe("SidePanel", () => {
     expect(storage.kSidePanelHistory).toEqual([]);
   });
 
+  it.each(["finish", "stop"])(
+    "previews image deltas without rewriting the image and saves the latest result on %s",
+    async (action) => {
+      let emit!: (text: string) => void;
+      let finish!: (text: string) => void;
+      const assistant = idleAssistant();
+      vi.mocked(assistant.supportsStreaming!).mockResolvedValue(true);
+      vi.mocked(assistant.stream!).mockImplementation(
+        (_request, onPartial, signal) =>
+          new Promise<string>((resolve, reject) => {
+            emit = onPartial;
+            finish = resolve;
+            signal?.addEventListener("abort", () => reject(signal.reason));
+          }),
+      );
+      render(<SidePanel assistant={assistant} />);
+      pasteImage(await screen.findByLabelText("输入要翻译的文字"));
+      await screen.findByRole("img", { name: "待翻译的图片" });
+      await waitFor(() =>
+        expect(session.kSidePanelDraft).toMatchObject({
+          image: { dataUrl: IMAGE_DATA_URL },
+        }),
+      );
+      const writes = browserMock.storage.session.set;
+      writes.mockClear();
+      fireEvent.click(screen.getByRole("button", { name: "翻译图片" }));
+      await waitFor(() => expect(assistant.stream).toHaveBeenCalledOnce());
+      const prefix = IMAGE_RESPONSE.slice(
+        0,
+        IMAGE_RESPONSE.indexOf(IMAGE_TRANSLATION),
+      );
+      emit(prefix + "截图");
+      await screen.findByText("截图", { selector: ".side-output" });
+      emit(prefix + "截图中");
+      await screen.findByText("截图中", { selector: ".side-output" });
+      expect(writes).not.toHaveBeenCalled();
+
+      // A final response or stop can arrive before the next preview tick.
+      emit(prefix + "截图中的");
+      if (action === "stop") {
+        fireEvent.click(screen.getByRole("button", { name: "停止" }));
+        await screen.findByText("已停止，保留已生成内容");
+      } else {
+        finish(IMAGE_RESPONSE);
+      }
+      const expected = action === "stop" ? "截图中的" : IMAGE_TRANSLATION;
+      await waitFor(() =>
+        expect(session.kSidePanelDraft).toMatchObject({
+          image: { dataUrl: IMAGE_DATA_URL },
+          imageOriginal: IMAGE_SOURCE,
+          output: expected,
+        }),
+      );
+      expect(writes).toHaveBeenCalledOnce();
+      expect(assistant.complete).not.toHaveBeenCalled();
+    },
+  );
+
+  it("reads both sides locally when Doubao is selected without a key", async () => {
+    storage.doubaoSpeechConfig = { provider: "doubao", apiKey: "  " };
+    session.kSidePanelDraft = {
+      source: "Zenodo",
+      output: "Zenodo",
+      resultSource: "Zenodo",
+      tool: "translate",
+    };
+    render(<SidePanel assistant={idleAssistant()} />);
+    await screen.findByDisplayValue("Zenodo");
+    for (const name of ["朗读原文", "朗读译文"]) {
+      const button = screen.getByRole<HTMLButtonElement>("button", { name });
+      await waitFor(() => expect(button.title).toContain("使用系统语音"));
+      expect(button.disabled).toBe(false);
+      fireEvent.click(button);
+    }
+    expect(speak).toHaveBeenCalledTimes(2);
+    expect(speak).toHaveBeenNthCalledWith(
+      1,
+      expect.objectContaining({ text: "Zenodo", lang: "en-US" }),
+    );
+    expect(speak).toHaveBeenNthCalledWith(
+      2,
+      expect.objectContaining({ text: "Zenodo", lang: "zh-CN" }),
+    );
+  });
+
   it("restores an image draft without translating and prevents empty submission after removal", async () => {
     const assistant = idleAssistant();
     const view = render(<SidePanel assistant={assistant} />);

@@ -119,18 +119,17 @@ export function SpeechButton({
   const [voices, setVoices] = useState(() => engine?.getVoices() ?? []);
   const speechLanguage = languageForSpeech(text, language);
   const voice = voiceForLanguage(voices, speechLanguage);
-  const unavailable =
-    speechConfig.provider === "doubao"
-      ? !speechConfig.apiKey
-        ? "请在侧边栏设置中配置豆包语音 API Key。"
-        : undefined
-      : !engine
-        ? "当前浏览器不支持朗读。"
-        : !voices.length
-          ? "系统语音正在加载；若一直不可用，请检查系统语音设置。"
-          : !voice
-            ? "系统未安装此语言的本地语音，请在系统语音设置中添加。"
-            : undefined;
+  const wantsDoubao = speechConfig.provider === "doubao";
+  const useDoubao = wantsDoubao && !!speechConfig.apiKey;
+  const unavailable = useDoubao
+    ? undefined
+    : !engine
+      ? "当前浏览器不支持朗读。"
+      : !voices.length
+        ? "正在加载系统语音，若一直不可用，请检查系统语音设置。"
+        : !voice
+          ? "系统未安装此语言的本地语音，请在系统语音设置中添加。"
+          : undefined;
 
   useEffect(() => {
     const update = () => setActive(activeSpeech?.owner === owner);
@@ -167,8 +166,7 @@ export function SpeechButton({
 
     stopSpeech();
     setError("");
-    if (speechConfig.provider === "doubao") {
-      if (!speechConfig.apiKey) return;
+    if (useDoubao) {
       try {
         const playback = playDoubaoSpeech(text.trim(), nextRate, speechConfig);
         const speech = { owner, cancel: playback.cancel };
@@ -249,9 +247,11 @@ export function SpeechButton({
           disabled={!active && (disabled || !text.trim() || !!unavailable)}
           title={
             unavailable ??
-            (speechConfig.provider === "doubao"
+            (useDoubao
               ? `${label}（豆包 AI 语音）`
-              : label)
+              : wantsDoubao
+                ? `${label}（未配置豆包密钥，使用系统语音）`
+                : label)
           }
           onClick={toggleSpeech}
         >

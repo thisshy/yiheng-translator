@@ -338,8 +338,10 @@ export function SidePanel({
       browser.tabs.onRemoved?.removeListener(refreshPage);
     };
   }, []);
+  const streamingImage = !!attachment && working;
   useEffect(() => {
-    if (draftReady && !isSample(reading))
+    if (!draftReady || isSample(reading)) return;
+    const save = () => {
       void saveDraft({
         source,
         output,
@@ -349,7 +351,26 @@ export function SidePanel({
         image: attachment,
         imageOriginal,
       });
+    };
+    if (!attachment) {
+      save();
+      return;
+    }
+    // Each session write broadcasts both the old and new base64 image to
+    // storage listeners. Save once at rest, or on close for a partial draft.
+    const flush = () => {
+      window.removeEventListener("pagehide", flush);
+      window.clearTimeout(timer);
+      save();
+    };
+    const timer = streamingImage ? undefined : window.setTimeout(flush, 200);
+    window.addEventListener("pagehide", flush);
+    return () => {
+      window.clearTimeout(timer);
+      window.removeEventListener("pagehide", flush);
+    };
   }, [
+    streamingImage,
     source,
     output,
     resultSource,
@@ -386,7 +407,7 @@ export function SidePanel({
       sourceRef.current?.focus();
   }, [activeTab, configReady, source, attachment]);
   const sourceText = originalText;
-  const sourceHasMath = hasMath(sourceText);
+  const sourceHasMath = !streamingImage && hasMath(sourceText);
   const fresh =
     !working &&
     tool === "translate" &&
@@ -704,6 +725,24 @@ export function SidePanel({
       instruction:
         nextTool === "translate" ? undefined : instructions[nextTool],
     };
+    // Image responses contain the entire JSON prefix on every update. Parse
+    // only the newest preview and leave formula rendering for the final text.
+    let imageTimer: number | undefined;
+    let pendingImage: string | undefined;
+    const previewImage = () => {
+      imageTimer = undefined;
+      if (
+        pendingImage === undefined ||
+        !mounted.current ||
+        controller.current !== task
+      )
+        return;
+      const parsed = parseImageTranslation(pendingImage);
+      pendingImage = undefined;
+      setImageOriginal(parsed.source);
+      setResultSource(parsed.source.trim());
+      setOutput(parsed.translation);
+    };
     try {
       const parts =
         nextTool === "translate" && !attachment
@@ -733,10 +772,8 @@ export function SidePanel({
           (partial) => {
             if (task.signal.aborted || !mounted.current) return;
             if (attachment) {
-              const parsed = parseImageTranslation(partial);
-              setImageOriginal(parsed.source);
-              setResultSource(parsed.source.trim());
-              setOutput(parsed.translation);
+              pendingImage = partial;
+              imageTimer ??= window.setTimeout(previewImage, 100);
             } else setOutput(prefix + partial);
           },
           task.signal,
@@ -786,6 +823,10 @@ export function SidePanel({
       }
     } catch (cause) {
       if (mounted.current && controller.current === task) {
+        if (pendingImage !== undefined) {
+          window.clearTimeout(imageTimer);
+          previewImage();
+        }
         if (task.signal.aborted) setNotice(t("side.stopped"));
         else {
           setFailure(errorText(cause));
@@ -793,6 +834,7 @@ export function SidePanel({
         }
       }
     } finally {
+      window.clearTimeout(imageTimer);
       if (controller.current === task) {
         controller.current = undefined;
         if (mounted.current) setWorking(false);
@@ -1947,6 +1989,10 @@ export function SidePanel({
                       />
                     </div>
                   ))}
+                </div>
+              ) : output && streamingImage ? (
+                <div class="side-output side-reading" aria-live="polite">
+                  {output}
                 </div>
               ) : output ? (
                 <MathText
