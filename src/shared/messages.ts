@@ -147,6 +147,10 @@ export interface ChatgptOauthStatusMessage {
   type: "chatgptOauth.status";
 }
 
+export interface ChatgptOauthModelsMessage {
+  type: "chatgptOauth.models";
+}
+
 export interface ChatgptOauthCancelMessage {
   type: "chatgptOauth.cancel";
 }
@@ -297,6 +301,7 @@ export type Msg =
   | TestServiceMessage
   | ChatgptOauthStartMessage
   | ChatgptOauthStatusMessage
+  | ChatgptOauthModelsMessage
   | ChatgptOauthCancelMessage
   | ChatgptOauthLogoutMessage
   | ChatgptOauthImportCliMessage
@@ -328,6 +333,7 @@ export type BackgroundRequest =
   | TestServiceMessage
   | ChatgptOauthStartMessage
   | ChatgptOauthStatusMessage
+  | ChatgptOauthModelsMessage
   | ChatgptOauthCancelMessage
   | ChatgptOauthLogoutMessage
   | ChatgptOauthImportCliMessage
@@ -396,7 +402,9 @@ export type BackgroundResponse<T extends BackgroundRequest> =
                                         connected: boolean;
                                         problem?: GlossaryDriveProblem;
                                       }
-                                    : never;
+                                    : T extends ChatgptOauthModelsMessage
+                                      ? readonly string[]
+                                      : never;
 
 /** Messages sent directly to a tab's content script. */
 export type TabMessage =

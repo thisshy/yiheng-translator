@@ -625,6 +625,24 @@ describe("SidePanel", () => {
     );
   });
 
+  it("offers the new ChatGPT models even when the catalog is offline", async () => {
+    const config = structuredClone(DEFAULT_CONFIG);
+    config.services.chatgpt = { ...config.services.chatgpt!, enabled: true, model: "gpt-6.2-sol" };
+    storage.config = { ...config, uiLanguage: "zh-CN" };
+    const assistant = idleAssistant();
+    const view = render(<SidePanel assistant={assistant} />);
+    await screen.findByLabelText("输入要翻译的文字");
+    fireEvent.click(view.container.querySelector(".side-service-label")!);
+    fireEvent.click(await screen.findByRole("button", {name: "选择模型"}));
+    const list = await screen.findByRole("list", {name:"选择模型"});
+    for (const model of ["gpt-6.3-astra", "gpt-6.2-astra", "gpt-6.1-terra"]) {
+      expect(list.textContent).toContain(model);
+    }
+    expect(list.querySelector('[aria-current="true"]')?.textContent).toBe("gpt-6.2-sol");
+    expect(assistant.complete).not.toHaveBeenCalled();
+    expect(assistant.stream).not.toHaveBeenCalled();
+  });
+
   it("loads older settings with a readable font and persists the chosen size", async () => {
     const oldConfig = structuredClone(DEFAULT_CONFIG);
     storage.config = {

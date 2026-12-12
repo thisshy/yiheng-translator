@@ -1,9 +1,11 @@
 import { useEffect, useRef, useState } from "preact/hooks";
+import { sendToBackground } from "../../shared/messages";
 import { Button } from "./components";
 import { t } from "./i18n";
 
 interface ModelPickerProps {
   id: string;
+  serviceId: string;
   value: string;
   models: readonly string[];
   onChange: (value: string) => void;
@@ -14,6 +16,7 @@ interface ModelPickerProps {
 
 export function ModelPicker({
   id,
+  serviceId,
   value,
   models,
   onChange,
@@ -22,11 +25,32 @@ export function ModelPicker({
   commitOnBlur = false,
 }: ModelPickerProps) {
   const [open, setOpen] = useState(false);
+  const [accountModels, setAccountModels] = useState<readonly string[]>([]);
   const trigger = useRef<HTMLButtonElement>(null);
   const list = useRef<HTMLUListElement>(null);
   const listId = `${id}-choices`;
   const expanded = open && !disabled && models.length > 0;
   const label = t("common.chooseModel");
+  const choices =
+    serviceId === "chatgpt" && accountModels.length
+      ? [...new Set([...accountModels, ...models])]
+      : models;
+
+  // Show built-ins immediately. The worker shares its cached catalog with translation.
+  useEffect(() => {
+    if (!expanded || serviceId !== "chatgpt") return;
+    let active = true;
+    void sendToBackground({ type: "chatgptOauth.models" })
+      .then((items) => {
+        if (active && Array.isArray(items)) setAccountModels(items);
+      })
+      .catch(() => {
+        // An offline or older worker must not block manual selection.
+      });
+    return () => {
+      active = false;
+    };
+  }, [expanded, serviceId]);
 
   useEffect(() => {
     if (!expanded) return;
@@ -112,7 +136,7 @@ export function ModelPicker({
       )}
       {expanded && (
         <ul ref={list} id={listId} class="ui-model-list" aria-label={label}>
-          {models.map((model) => (
+          {choices.map((model) => (
             <li key={model}>
               <Button
                 variant="quiet"

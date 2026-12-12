@@ -1345,6 +1345,7 @@ export function SidePanel({
             <ModelPicker
               key={service}
               id="side-model"
+              serviceId={service}
               value={model}
               models={getModels(service, serviceConfig?.models)}
               disabled={working}

@@ -603,6 +603,7 @@ function ServiceField({
       <Field label={label} htmlFor={id}>
         <ModelPicker
           id={id}
+          serviceId={serviceId}
           value={value}
           models={getModels(serviceId, service.models)}
           placeholder={

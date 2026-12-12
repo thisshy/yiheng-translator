@@ -45,6 +45,7 @@ import {
 } from "./services/assistant";
 import { openTranslationWorkspace } from "./translation-workspace";
 import { runServiceTest } from "./service-test";
+import { getChatgptModels } from "./services/chatgpt-oauth/service";
 import {
   cancelChatgptOauth,
   getChatgptOauthStatus,
@@ -194,6 +195,8 @@ browser.runtime.onMessage.addListener(
         return startChatgptOauth();
       case "chatgptOauth.status":
         return getChatgptOauthStatus();
+      case "chatgptOauth.models":
+        return getChatgptModels();
       case "chatgptOauth.cancel":
         return cancelChatgptOauth();
       case "chatgptOauth.logout":
