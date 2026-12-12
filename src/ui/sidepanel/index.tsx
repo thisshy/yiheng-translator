@@ -64,10 +64,22 @@ import { pickedTerm, TermEditor, type TermSelection } from "./term-editor";
 import { SpeechButton } from "./speech";
 import { SpeechSettings } from "./speech-settings";
 import { hasMath, MathText } from "./math-text";
+import { BrandMark, Icon } from "./icons";
+import { ActionMenu } from "./workbench-controls";
+import { TermCard, type TermLookup } from "./term-card";
+import {
+  sampleReading,
+  reverseSample,
+  isSample,
+  readingTerms,
+  useParallelLayout,
+  hasPaperTitle,
+} from "./reading-view";
 import { useSelectionAlignment } from "./selection-alignment";
 import { loadDraft, saveDraft, type TextTool } from "./state";
 import "../shared/styles.css";
 import "./sidepanel.css";
+import "./workbench.css";
 
 const HISTORY_KEY = "kSidePanelHistory";
 const FONTS = {
@@ -120,6 +132,9 @@ export function SidePanel({
   const [working, setWorking] = useState(false);
   const [history, setHistory] = useState<TranslationHistoryItem[]>([]);
   const [reading, setReading] = useState<ReadingResult | null>(null);
+  const [focusMode, setFocusMode] = useState(false);
+  const [hovered, setHovered] = useState<number>();
+  const [lookup, setLookup] = useState<TermLookup>();
   const [activeParagraph, setActiveParagraph] = useState<number>();
   const [selectedTerm, setSelectedTerm] = useState<TermSelection>();
   const [undoPdf, setUndoPdf] = useState<{ before: string; after: string }>();
@@ -324,7 +339,7 @@ export function SidePanel({
     };
   }, []);
   useEffect(() => {
-    if (draftReady)
+    if (draftReady && !isSample(reading))
       void saveDraft({
         source,
         output,
@@ -366,6 +381,10 @@ export function SidePanel({
     }
   }, [sourceEditing]);
 
+  useLayoutEffect(() => {
+    if (configReady && activeTab === "translate" && !source && !attachment)
+      sourceRef.current?.focus();
+  }, [activeTab, configReady, source, attachment]);
   const sourceText = originalText;
   const sourceHasMath = hasMath(sourceText);
   const fresh =
@@ -379,14 +398,55 @@ export function SidePanel({
     reading.pairs.map((p) => p.translation).join("\n\n") === output
       ? reading
       : null;
-  const pairedView = !!matched && matched.pairs.length > 1 && !sourceEditing;
+  const parallel = config?.sidePanel.parallel !== false;
+  const sample = matched && isSample(matched) ? matched : null;
+  const terms = useMemo(
+    () => readingTerms(matched, config?.glossaries ?? []),
+    [matched, config?.glossaries],
+  );
+  const hasTitle = hasPaperTitle(matched);
+  const canCompare =
+    !!matched && (matched.pairs.length > 1 || !!terms[0]?.length);
+  const pairedView = canCompare && !sourceEditing;
+  const linked = activeTab === "translate" && pairedView && parallel;
+  useParallelLayout(sourceBodyRef, resultBodyRef, linked ? matched : null);
+  useLayoutEffect(() => {
+    setLookup(undefined);
+    setHovered(undefined);
+    setActiveParagraph(undefined);
+  }, [matched, activeTab, sourceEditing, parallel]);
+  useEffect(() => {
+    if (!focusMode) return;
+    const exit = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setFocusMode(false);
+    };
+    window.addEventListener("keydown", exit);
+    return () => window.removeEventListener("keydown", exit);
+  }, [focusMode]);
+  useEffect(() => {
+    if (!paletteOpen && !moreOpen && !settingsOpen) return;
+    const outside = (e: Event) => {
+      if (
+        !(e.target as Element).closest(
+          ".side-header,.paper-palette,.side-settings,.side-more-tools",
+        )
+      ) {
+        setPaletteOpen(false);
+        setPreviewColor(undefined);
+        setMoreOpen(false);
+        setSettingsOpen(false);
+      }
+    };
+    document.addEventListener("pointerdown", outside);
+    return () => document.removeEventListener("pointerdown", outside);
+  }, [paletteOpen, settingsOpen, moreOpen]);
   const sourcePreview = sourceHasMath && !sourceEditing && !pairedView;
   const workspaceService = config?.sidePanel.service ?? config?.service;
   const alignment = useSelectionAlignment(
     sourceBodyRef,
     resultBodyRef,
     sourceRef,
-    activeTab === "translate" ? matched : null,
+    activeTab === "translate" && !sample ? matched : null,
     workspaceService,
     client,
     config?.glossaries,
@@ -408,17 +468,18 @@ export function SidePanel({
   const language =
     config.sourceLanguage === "auto" ? detectedLanguage : config.sourceLanguage;
   const undoAvailable = !!undoPdf && undoPdf.after === source;
-  const currentEntry = matched
-    ? {
-        source: resultSource,
-        translation: output,
-        reading: matched,
-        from: matched.from,
-        to: matched.to,
-        service,
-        createdAt: Date.now(),
-      }
-    : undefined;
+  const currentEntry =
+    matched && !sample
+      ? {
+          source: resultSource,
+          translation: output,
+          reading: matched,
+          from: matched.from,
+          to: matched.to,
+          service,
+          createdAt: Date.now(),
+        }
+      : undefined;
   const sameEntry = (a: TranslationHistoryItem, b: TranslationHistoryItem) =>
     a.source === b.source &&
     a.translation === b.translation &&
@@ -461,7 +522,8 @@ export function SidePanel({
     });
   };
   const focusPair = (index: number, opposite: "source" | "result") => {
-    setActiveParagraph(index);
+    setActiveParagraph(activeParagraph === index ? undefined : index);
+    if (linked && !window.matchMedia?.("(max-width: 800px)").matches) return;
     const el = document.getElementById("read-" + opposite + "-" + index);
     if (!el) return;
     const pane = el.closest<HTMLElement>(".side-source-body,.side-result-body");
@@ -487,9 +549,37 @@ export function SidePanel({
       setFailure(t("side.copyFailed"));
     }
   };
+  const pick =
+    alignment?.selection.picks.length === 1
+      ? alignment.selection.picks[0]
+      : undefined;
+  const selectedSide = alignment?.selection.side;
+  const selectedWord =
+    pick && selectedSide
+      ? matched?.pairs[pick.paragraph]?.[selectedSide]
+          .slice(pick.start, pick.end)
+          .trim()
+      : undefined;
+  const selectedEntry =
+    pick &&
+    alignment?.copyText &&
+    selectedWord &&
+    alignment.copyText.length <= 160
+      ? selectedSide === "source"
+        ? { k: selectedWord, v: alignment.copyText }
+        : { k: alignment.copyText, v: selectedWord }
+      : undefined;
   const selectedColor =
     previewColor ?? config.sidePanel.backgroundColor ?? themePaper;
-  const paper = readablePaperColor(selectedColor);
+  const night =
+    selectedColor === paperPresets.night ||
+    (!previewColor &&
+      !config.sidePanel.backgroundColor &&
+      themePaper === paperPresets.grey);
+  const mint =
+    selectedColor === paperPresets.sage ||
+    (!previewColor && !config.sidePanel.backgroundColor && !night);
+  const paper = night ? paperPresets.night : readablePaperColor(selectedColor);
   const closePalette = (): void => {
     setPaletteOpen(false);
     setPreviewColor(undefined);
@@ -521,10 +611,63 @@ export function SidePanel({
       },
     }));
 
+  const saveTerm = async (k: string, v: string) => {
+    await updateConfig((current) => ({
+      glossaries: [
+        ...current.glossaries.filter((e) => e.k !== k || !!e.domain),
+        { k, v },
+      ],
+    }));
+  };
+  const showSample = () => {
+    edited.current = true;
+    const text = sampleReading.pairs.map((p) => p.source).join("\n\n");
+    setSource(text);
+    setResultSource(text);
+    setOutput(sampleReading.pairs.map((p) => p.translation).join("\n\n"));
+    setSourceEditing(false);
+    setTool("translate");
+    setReading(sampleReading);
+    setFailure(undefined);
+    setNotice(undefined);
+    setUndoPdf(undefined);
+    setSelectedTerm(undefined);
+  };
+  const leaveSample = () => {
+    if (!sample) return;
+    setReading(null);
+    setOutput("");
+    setResultSource("");
+    setSourceEditing(true);
+  };
+  const pasteText = async () => {
+    try {
+      const text = await navigator.clipboard.readText();
+      if (!text || !mounted.current || controller.current) return;
+      edited.current = true;
+      setUndoPdf(undefined);
+      setSelectedTerm(undefined);
+      setFailure(undefined);
+      setSource(text);
+      setSourceEditing(false);
+      if (sample) {
+        setReading(null);
+        setOutput("");
+        setResultSource("");
+      }
+      sourceRef.current?.focus();
+    } catch {
+      setFailure(t("side.pasteFailed"));
+    }
+  };
   const execute = async (
     nextTool: TextTool = "translate",
     rawText = source,
   ): Promise<void> => {
+    if (sample && nextTool === "translate") {
+      setSourceEditing(false);
+      return;
+    }
     const text = rawText.trim();
     if ((!text && !attachment) || controller.current || imageLoading) return;
     if (attachment && service !== "chatgpt") {
@@ -716,6 +859,7 @@ export function SidePanel({
       setImageLoading(false);
       setSelectedTerm(undefined);
       setUndoPdf(undefined);
+      leaveSample();
       setSource(response.text.trim());
       setSourceEditing(false);
       setActiveTab("translate");
@@ -774,6 +918,22 @@ export function SidePanel({
       setFailure(errorText(cause));
     }
   };
+  const empty = !attachment && !source && !working && !imageLoading;
+  const editing = sourcePreview || pairedView;
+  const editLabel = editing
+    ? t("side.editSource")
+    : canCompare
+      ? t("read.parallel")
+      : t("side.mathPreview");
+  const starLabel = currentStar ? t("read.unstar") : t("read.star");
+  const keyName = navigator.platform.startsWith("Mac") ? "⌘" : "Ctrl";
+  const serviceLabel = serviceName(service) + (model ? ` · ${model}` : "");
+  const toggleSettings = () => {
+    setSettingsOpen(!settingsOpen);
+    setMoreOpen(false);
+    setPaletteOpen(false);
+    setPreviewColor(undefined);
+  };
   const failureText = failure ?? error?.message;
   const loadImage = async (
     read: () => Promise<ImageAttachment>,
@@ -787,6 +947,8 @@ export function SidePanel({
     try {
       const image = await read();
       if (mounted.current && imageRevision.current === revision) {
+        setReading(null);
+        setSelectedTerm(undefined);
         setAttachment(image);
         setSource("");
         setSourceEditing(false);
@@ -810,12 +972,20 @@ export function SidePanel({
     <main
       class="side-shell"
       data-theme={config.sidePanel.theme}
+      data-paper={night ? "night" : mint ? "mint" : "tint"}
+      data-focus={focusMode && activeTab === "translate"}
+      data-font={config.sidePanel.fontFamily}
       style={{
         "--paper-color": paper,
         "--side-font-size": `${config.sidePanel.fontSize}px`,
         "--side-font-family": FONTS[config.sidePanel.fontFamily],
       }}
       onKeyDown={(event) => {
+        if (event.key === "Escape" && (settingsOpen || moreOpen)) {
+          setSettingsOpen(false);
+          setMoreOpen(false);
+          return;
+        }
         if (paletteOpen && event.key === "Escape") {
           closePalette();
           return;
@@ -840,12 +1010,66 @@ export function SidePanel({
     >
       <header class="side-header">
         <div class="side-brand">
-          <span class="side-brand-mark" aria-hidden="true">
-            文<span>A</span>
-          </span>
+          <BrandMark />
           <h1>{t("app.name")}</h1>
         </div>
+        <nav class="side-navigation" aria-label={t("side.textTools")}>
+          <div class="side-tabs" role="tablist">
+            {(["translate", "page"] as const).map((panel) => (
+              <button
+                type="button"
+                role="tab"
+                disabled={working}
+                key={panel}
+                aria-selected={activeTab === panel}
+                onClick={() => {
+                  setActiveTab(panel);
+                  setMoreOpen(false);
+                  setSettingsOpen(false);
+                  setPaletteOpen(false);
+                  setPreviewColor(undefined);
+                }}
+              >
+                <Icon name={panel === "translate" ? "languages" : "globe"} />
+                {t(
+                  panel === "translate"
+                    ? "side.workspaceText"
+                    : "side.workspacePage",
+                )}
+              </button>
+            ))}
+          </div>
+          <Button
+            variant="quiet"
+            aria-expanded={moreOpen}
+            disabled={working}
+            aria-controls="side-more-tools"
+            onClick={() => {
+              setMoreOpen(!moreOpen);
+              setPaletteOpen(false);
+              setSettingsOpen(false);
+              setPreviewColor(undefined);
+            }}
+          >
+            <Icon name="grid" />
+            {t("side.moreTools")}
+            <Icon name="down" />
+          </Button>
+        </nav>
         <div class="side-header-actions">
+          <button
+            type="button"
+            class="side-service-label"
+            title={serviceLabel}
+            aria-label={serviceLabel}
+            aria-expanded={settingsOpen}
+            aria-controls="side-settings"
+            onClick={toggleSettings}
+          >
+            <Icon name="layers" />
+            <span>{model || serviceName(service)}</span>
+            <Icon name="down" />
+          </button>
           <div
             class="side-font-controls"
             role="group"
@@ -879,24 +1103,32 @@ export function SidePanel({
           </div>
           <button
             type="button"
-            class="ui-button paper-trigger"
+            class="ui-button ui-button-quiet paper-trigger"
+            aria-label={t("paper.palette")}
             ref={paletteTrigger}
             aria-expanded={paletteOpen}
             aria-controls="paper-palette"
             onClick={() =>
-              paletteOpen ? closePalette() : setPaletteOpen(true)
+              paletteOpen
+                ? closePalette()
+                : (setPaletteOpen(true),
+                  setMoreOpen(false),
+                  setSettingsOpen(false))
             }
           >
             <span class="paper-chip" aria-hidden="true" />
-            {t("paper.palette")}
+            <span>{t("paper.palette")}</span>
+            <Icon name="down" />
           </button>
           <Button
             variant="quiet"
             aria-expanded={settingsOpen}
             aria-controls="side-settings"
-            onClick={() => setSettingsOpen(!settingsOpen)}
+            aria-label={t("side.settings")}
+            title={t("side.settings")}
+            onClick={toggleSettings}
           >
-            {t("side.settings")}
+            <Icon name="settings" />
           </Button>
         </div>
       </header>
@@ -947,6 +1179,11 @@ export function SidePanel({
           >
             {t("paper.reset")}
           </Button>
+          <Toggle
+            label={t("paper.artwork")}
+            checked={config.sidePanel.artwork !== false}
+            onChange={(artwork) => savePanel({ artwork })}
+          />
           {paper !== selectedColor && (
             <small role="status">{t("paper.adjusted")}</small>
           )}
@@ -1088,43 +1325,6 @@ export function SidePanel({
           </Button>
         </section>
       )}
-      <nav class="side-navigation" aria-label={t("side.textTools")}>
-        <div class="side-tabs" role="tablist">
-          {(["translate", "page"] as const).map((panel) => (
-            <button
-              type="button"
-              role="tab"
-              disabled={working}
-              key={panel}
-              aria-selected={activeTab === panel}
-              onClick={() => setActiveTab(panel)}
-            >
-              {t(`side.${panel}`)}
-            </button>
-          ))}
-        </div>
-        <div class="side-nav-actions">
-          <button
-            type="button"
-            class="side-service-label"
-            aria-expanded={settingsOpen}
-            aria-controls="side-settings"
-            onClick={() => setSettingsOpen(!settingsOpen)}
-          >
-            {serviceName(service)}
-            {model ? ` · ${model}` : ""}
-          </button>
-          <Button
-            variant="quiet"
-            aria-expanded={moreOpen}
-            disabled={working}
-            aria-controls="side-more-tools"
-            onClick={() => setMoreOpen(!moreOpen)}
-          >
-            {t("side.moreTools")}
-          </Button>
-        </div>
-      </nav>
       {moreOpen && (
         <section
           id="side-more-tools"
@@ -1158,7 +1358,12 @@ export function SidePanel({
         </section>
       )}
       {activeTab === "translate" && (
-        <section class="side-workspace" aria-label={t("side.translate")}>
+        <section
+          class="side-workspace"
+          aria-label={t("side.translate")}
+          data-linked={linked}
+          onMouseLeave={() => setHovered(undefined)}
+        >
           <Button
             variant="quiet"
             class="side-swap"
@@ -1189,6 +1394,13 @@ export function SidePanel({
                   source: p.translation,
                   translation: p.source,
                 }));
+                if (sample) {
+                  setReading(
+                    sample === sampleReading ? reverseSample : sampleReading,
+                  );
+                  setOutput(reverse.map((p) => p.translation).join("\n\n"));
+                  return;
+                }
                 setReading({ from: to, to: from, pairs: reverse });
                 setOutput(reverse.map((p) => p.translation).join("\n\n"));
               }
@@ -1198,7 +1410,7 @@ export function SidePanel({
               }));
             }}
           >
-            ⇄
+            <Icon name="swap" />
           </Button>
           <section
             class={`side-text-card side-source-card${attachment ? " side-has-image" : ""}`}
@@ -1208,24 +1420,82 @@ export function SidePanel({
               <label id="side-source-label" htmlFor="side-source">
                 {t("side.sourceLabel")}
               </label>
-              <Select
-                ariaLabel={t("side.sourceLanguage")}
-                value={config.sourceLanguage}
-                disabled={working}
-                options={[
-                  {
-                    value: "auto",
-                    label:
-                      detectedLanguage === "auto"
-                        ? languageName("auto")
-                        : t("read.detected", {
-                            language: languageName(detectedLanguage),
-                          }),
-                  },
-                  ...languages,
-                ]}
-                onChange={(next) => save({ sourceLanguage: next as LangCode })}
-              />
+              <div class="side-language">
+                <b>{languageName(sample?.from ?? language)}</b>
+                <Icon name="down" />
+                <Select
+                  ariaLabel={t("side.sourceLanguage")}
+                  value={sample ? "auto" : config.sourceLanguage}
+                  disabled={working}
+                  options={[
+                    { value: "auto", label: languageName("auto") },
+                    ...languages,
+                  ]}
+                  onChange={(next) => {
+                    leaveSample();
+                    save({ sourceLanguage: next as LangCode });
+                  }}
+                />
+              </div>
+              {(sample ||
+                (config.sourceLanguage === "auto" &&
+                  detectedLanguage !== "auto" &&
+                  !!sourceText)) && (
+                <span class="side-detected">{languageName("auto")}</span>
+              )}
+              <div class="side-card-actions">
+                <SpeechButton
+                  text={attachment ? imageOriginal : source}
+                  language={sample?.from ?? config.sourceLanguage}
+                  label={t("side.readSource")}
+                  rate={config.sidePanel.sourceSpeechRate}
+                  rateLabel={t("side.sourceSpeechRate")}
+                  onRateChange={(rate) => savePanel({ sourceSpeechRate: rate })}
+                  disabled={!!attachment && working}
+                />
+                {(sourceHasMath || canCompare) && (
+                  <Button
+                    variant="quiet"
+                    class="side-icon-action"
+                    disabled={working}
+                    title={editLabel}
+                    aria-label={editLabel}
+                    aria-controls="side-source side-source-preview"
+                    onClick={() => setSourceEditing(!sourceEditing)}
+                  >
+                    <Icon name={editing ? "edit" : "book"} />
+                  </Button>
+                )}
+                <Button
+                  class="side-icon-action clear-source"
+                  title={t("side.clear")}
+                  aria-label={t("side.clear")}
+                  variant="quiet"
+                  disabled={
+                    working ||
+                    (!source && !output && !attachment && !imageLoading)
+                  }
+                  onClick={() => {
+                    edited.current = true;
+                    imageRevision.current += 1;
+                    setAttachment(undefined);
+                    setImageOriginal("");
+                    setImageLoading(false);
+                    setUndoPdf(undefined);
+                    setSelectedTerm(undefined);
+                    setSource("");
+                    setReading(null);
+                    setSourceEditing(false);
+                    setOutput("");
+                    setResultSource("");
+                    setFailure(undefined);
+                    setNotice(undefined);
+                    sourceRef.current?.focus();
+                  }}
+                >
+                  <Icon name="x" />
+                </Button>
+              </div>
             </header>
             <div
               class="side-source-body"
@@ -1281,17 +1551,28 @@ export function SidePanel({
                 <div
                   id="side-source-preview"
                   class="side-source-preview side-reading"
+                  lang={matched!.from}
                 >
                   {matched!.pairs.map((p, i) => (
                     <div
                       key={i}
                       id={"read-source-" + i}
-                      class="read-paragraph"
-                      role="button"
+                      class={
+                        hasTitle && i === 0
+                          ? "read-paragraph read-title"
+                          : "read-paragraph"
+                      }
+                      data-hovered={linked && hovered === i}
+                      onMouseEnter={() => {
+                        if (linked) setHovered(i);
+                      }}
+                      onMouseLeave={() => {
+                        if (linked) setHovered(undefined);
+                      }}
                       tabIndex={0}
-                      aria-pressed={activeParagraph === i}
+                      data-active={activeParagraph === i}
                       onClick={() => {
-                        if (canNavigateParagraphOnClick(i))
+                        if (parallel && canNavigateParagraphOnClick(i))
                           focusPair(i, "result");
                       }}
                       onKeyDown={(e) => {
@@ -1301,7 +1582,22 @@ export function SidePanel({
                         }
                       }}
                     >
-                      <MathText text={p.source} termOffsets />
+                      <MathText
+                        text={p.source}
+                        termOffsets
+                        terms={terms[i]}
+                        onFormula={copyText}
+                        onTerm={(entry, anchor) =>
+                          setLookup({
+                            reading: matched!,
+                            paragraph: i,
+                            side: "source",
+                            word: entry.k,
+                            entry,
+                            anchor,
+                          })
+                        }
+                      />
                     </div>
                   ))}
                 </div>
@@ -1312,12 +1608,14 @@ export function SidePanel({
                   class="side-source-preview side-reading"
                   text={sourceText.replace(/\r\n?/g, "\n")}
                   label={t("side.mathPreview")}
+                  onFormula={copyText}
                   tabIndex={0}
                   termOffsets
                 />
               )}
               <div
                 class="side-source-editor"
+                lang={language}
                 hidden={sourcePreview || pairedView}
               >
                 <div
@@ -1327,6 +1625,7 @@ export function SidePanel({
                 />
                 <textarea
                   id="side-source"
+                  lang={language}
                   ref={sourceRef}
                   class="side-reading"
                   hidden={sourcePreview || pairedView}
@@ -1340,6 +1639,11 @@ export function SidePanel({
                   readOnly={working}
                   onInput={(event) => {
                     edited.current = true;
+                    if (sample) {
+                      setReading(null);
+                      setOutput("");
+                      setResultSource("");
+                    }
                     setSourceEditing(true);
                     if (attachment) setImageOriginal(event.currentTarget.value);
                     else setSource(event.currentTarget.value);
@@ -1354,6 +1658,24 @@ export function SidePanel({
                     }
                   }}
                 />
+                {empty && (
+                  <div class="side-quick">
+                    <Button variant="quiet" onClick={() => void pasteText()}>
+                      <Icon name="clipboard" />
+                      {t("side.pasteText")}
+                      <kbd>{keyName} V</kbd>
+                    </Button>
+                    <Button
+                      variant="quiet"
+                      disabled={!draftReady}
+                      onClick={showSample}
+                    >
+                      <Icon name="book" />
+                      {t("side.trySample")}
+                      <Icon name="arrow" />
+                    </Button>
+                  </div>
+                )}
               </div>
               {attachment && (
                 <details class="side-image-instructions">
@@ -1394,6 +1716,52 @@ export function SidePanel({
                     {undoAvailable ? t("read.undo") : t("read.clean")}
                   </Button>
                 )}
+                {!empty && !attachment && (
+                  <Button
+                    variant="quiet"
+                    disabled={working || imageLoading}
+                    onClick={() => void pasteText()}
+                    title={t("side.paste")}
+                    aria-label={t("side.paste")}
+                  >
+                    <Icon name="clipboard" />
+                    <span>{t("side.paste")}</span>
+                  </Button>
+                )}
+                <ActionMenu
+                  images
+                  label={t("side.images")}
+                  disabled={working || imageLoading}
+                >
+                  <Button
+                    variant="quiet"
+                    disabled={working || imageLoading}
+                    onClick={() => void loadImage(readClipboardImage)}
+                  >
+                    <Icon name="clipboard" />
+                    {t("side.imagePaste")}
+                  </Button>
+                  <Button
+                    variant="quiet"
+                    disabled={working || imageLoading || !page?.url}
+                    onClick={() =>
+                      void loadImage(async () =>
+                        captureTabImage(await browser.tabs.getCurrent()),
+                      )
+                    }
+                  >
+                    <Icon name="select" />
+                    {t("side.imageCapture")}
+                  </Button>
+                  <Button
+                    variant="quiet"
+                    disabled={working || imageLoading}
+                    onClick={() => fileRef.current?.click()}
+                  >
+                    <Icon name="image" />
+                    {t("side.imageChoose")}
+                  </Button>
+                </ActionMenu>
                 <Button
                   variant="quiet"
                   disabled={working || imageLoading || !page?.url}
@@ -1401,51 +1769,8 @@ export function SidePanel({
                   title={t("side.selection")}
                   onClick={() => void readSelection()}
                 >
-                  {t("side.selectionShort")}
-                </Button>
-                <Button
-                  variant="quiet"
-                  disabled={working || imageLoading}
-                  onClick={() => {
-                    void navigator.clipboard
-                      .readText()
-                      .then((text) => {
-                        edited.current = true;
-                        setUndoPdf(undefined);
-                        setSelectedTerm(undefined);
-                        setSource(text);
-                        setSourceEditing(false);
-                        sourceRef.current?.focus();
-                      })
-                      .catch(() => setFailure(t("side.pasteFailed")));
-                  }}
-                >
-                  {t("side.paste")}
-                </Button>
-                <Button
-                  variant="quiet"
-                  disabled={working || imageLoading}
-                  onClick={() => void loadImage(readClipboardImage)}
-                >
-                  {t("side.imagePaste")}
-                </Button>
-                <Button
-                  variant="quiet"
-                  disabled={working || imageLoading || !page?.url}
-                  onClick={() =>
-                    void loadImage(async () =>
-                      captureTabImage(await browser.tabs.getCurrent()),
-                    )
-                  }
-                >
-                  {t("side.imageCapture")}
-                </Button>
-                <Button
-                  variant="quiet"
-                  disabled={working || imageLoading}
-                  onClick={() => fileRef.current?.click()}
-                >
-                  {t("side.imageChoose")}
+                  <Icon name="select" />
+                  <span>{t("side.selectionShort")}</span>
                 </Button>
                 <input
                   ref={fileRef}
@@ -1460,96 +1785,45 @@ export function SidePanel({
                   }}
                 />
               </div>
-              <div class="side-footer-actions">
-                <div class="side-card-actions">
-                  {(sourceHasMath || (matched && matched.pairs.length > 1)) && (
-                    <Button
-                      variant="quiet"
-                      disabled={working}
-                      aria-controls="side-source side-source-preview"
-                      onClick={() => setSourceEditing(!sourceEditing)}
-                    >
-                      {sourcePreview || pairedView
-                        ? t("side.editSource")
-                        : matched && matched.pairs.length > 1
-                          ? t("read.parallel")
-                          : t("side.mathPreview")}
-                    </Button>
-                  )}
-                  <SpeechButton
-                    text={attachment ? imageOriginal : source}
-                    language={config.sourceLanguage}
-                    label={t("side.readSource")}
-                    rate={config.sidePanel.sourceSpeechRate}
-                    rateLabel={t("side.sourceSpeechRate")}
-                    onRateChange={(rate) =>
-                      savePanel({ sourceSpeechRate: rate })
-                    }
-                    disabled={!!attachment && working}
-                  />
-                  <Button
-                    variant="quiet"
-                    disabled={
-                      working ||
-                      (!source && !output && !attachment && !imageLoading)
-                    }
-                    onClick={() => {
-                      edited.current = true;
-                      imageRevision.current += 1;
-                      setAttachment(undefined);
-                      setImageOriginal("");
-                      setImageLoading(false);
-                      setUndoPdf(undefined);
-                      setSelectedTerm(undefined);
-                      setSource("");
-                      setSourceEditing(false);
-                      setOutput("");
-                      setResultSource("");
-                      setFailure(undefined);
-                      setNotice(undefined);
-                      sourceRef.current?.focus();
-                    }}
-                  >
-                    {t("side.clear")}
-                  </Button>
-                  <Button
-                    variant="quiet"
-                    disabled={!correspondingTranslation}
-                    onMouseDown={preserveMouseSelection}
-                    onClick={() => void copyText(correspondingTranslation)}
-                  >
-                    {t("read.copyAlignedTranslation")}
-                  </Button>
-                </div>
-                <div class="side-run-row">
-                  <Button
-                    class="side-translate-button"
-                    variant="primary"
-                    disabled={
-                      working || imageLoading || (!source.trim() && !attachment)
-                    }
-                    onClick={() => void execute()}
-                  >
-                    {working
+              <div class="side-run-row">
+                {sourceEditing && source && !attachment && (
+                  <small>{t("side.characters", { n: source.length })}</small>
+                )}
+                <Button
+                  class="side-translate-button"
+                  variant="primary"
+                  disabled={
+                    working || imageLoading || (!source.trim() && !attachment)
+                  }
+                  aria-label={
+                    working
                       ? t("side.working")
                       : attachment
                         ? t("side.imageAction")
-                        : t("side.translateAction")}
-                  </Button>
-                  {working ? (
-                    <Button
-                      variant="danger"
-                      onClick={() => controller.current?.abort()}
-                    >
-                      {t("side.stop")}
-                    </Button>
-                  ) : (
+                        : t("side.translateAction")
+                  }
+                  onClick={() => void execute()}
+                >
+                  {working
+                    ? t("side.working")
+                    : attachment
+                      ? t("side.imageAction")
+                      : t("side.translate")}
+                  {!working && (
                     <kbd class="side-shortcut" title={t("side.shortcut")}>
-                      {navigator.platform.startsWith("Mac") ? "⌘" : "Ctrl"} +
-                      Enter
+                      {keyName}
+                      <Icon name="enter" />
                     </kbd>
                   )}
-                </div>
+                </Button>
+                {working && (
+                  <Button
+                    variant="danger"
+                    onClick={() => controller.current?.abort()}
+                  >
+                    {t("side.stop")}
+                  </Button>
+                )}
               </div>
             </footer>
           </section>
@@ -1564,24 +1838,79 @@ export function SidePanel({
                   ? t("side.resultLabel")
                   : t(`side.${tool}`)}
               </h2>
-              <Select
-                ariaLabel={t("popup.targetLanguage")}
-                value={targetLanguage}
-                disabled={working}
-                options={languages}
-                onChange={(next) =>
-                  savePanel({ targetLanguage: next as LangCode })
-                }
-              />
+              <div class="side-language">
+                <b>{languageName(sample?.to ?? targetLanguage)}</b>
+                <Icon name="down" />
+                <Select
+                  ariaLabel={t("popup.targetLanguage")}
+                  value={sample?.to ?? targetLanguage}
+                  disabled={working}
+                  options={languages}
+                  onChange={(next) => {
+                    leaveSample();
+                    savePanel({ targetLanguage: next as LangCode });
+                  }}
+                />
+              </div>
+              <div class="side-card-actions">
+                <SpeechButton
+                  text={output}
+                  language={
+                    tool === "polish"
+                      ? config.sourceLanguage
+                      : (sample?.to ?? targetLanguage)
+                  }
+                  label={t("side.readResult")}
+                  rate={config.sidePanel.translationSpeechRate}
+                  rateLabel={t("side.translationSpeechRate")}
+                  onRateChange={(rate) =>
+                    savePanel({ translationSpeechRate: rate })
+                  }
+                  disabled={working}
+                />
+                <Button
+                  class="side-icon-action"
+                  title={starLabel}
+                  aria-label={starLabel}
+                  variant="quiet"
+                  disabled={!currentEntry}
+                  aria-pressed={!!currentStar}
+                  onClick={() => {
+                    if (currentEntry) toggleStar(currentEntry);
+                  }}
+                >
+                  <Icon name="star" />
+                </Button>
+              </div>
             </header>
-            <div class="side-result-body" ref={resultBodyRef}>
+            <div
+              class="side-result-body"
+              ref={resultBodyRef}
+              data-landscape={
+                !output &&
+                !working &&
+                !imageLoading &&
+                config.sidePanel.artwork !== false
+              }
+            >
               {matched ? (
-                <div class="side-output side-reading">
+                <div class="side-output side-reading" lang={matched.to}>
                   {matched.pairs.map((p, i) => (
                     <div
                       key={i}
                       id={"read-result-" + i}
-                      class="read-paragraph"
+                      class={
+                        hasTitle && i === 0
+                          ? "read-paragraph read-title"
+                          : "read-paragraph"
+                      }
+                      data-hovered={linked && hovered === i}
+                      onMouseEnter={() => {
+                        if (linked) setHovered(i);
+                      }}
+                      onMouseLeave={() => {
+                        if (linked) setHovered(undefined);
+                      }}
                       data-active={activeParagraph === i}
                       tabIndex={0}
                       data-term-paragraph={i}
@@ -1592,13 +1921,30 @@ export function SidePanel({
                       }}
                       onClick={() => {
                         if (
+                          parallel &&
                           matched.pairs.length > 1 &&
                           canNavigateParagraphOnClick(i)
                         )
                           focusPair(i, "source");
                       }}
                     >
-                      <MathText text={p.translation} termOffsets />
+                      <MathText
+                        text={p.translation}
+                        termOffsets
+                        terms={terms[i]}
+                        side="v"
+                        onFormula={copyText}
+                        onTerm={(entry, anchor) =>
+                          setLookup({
+                            reading: matched,
+                            paragraph: i,
+                            side: "translation",
+                            word: entry.v,
+                            entry,
+                            anchor,
+                          })
+                        }
+                      />
                     </div>
                   ))}
                 </div>
@@ -1607,6 +1953,7 @@ export function SidePanel({
                   class="side-output side-reading"
                   text={output}
                   live="polite"
+                  onFormula={!working ? copyText : undefined}
                 />
               ) : (
                 <p class="side-output side-empty">
@@ -1645,16 +1992,7 @@ export function SidePanel({
                     to={matched.to}
                     entries={config.glossaries}
                     onClose={() => setSelectedTerm(undefined)}
-                    onSave={async (k, v) => {
-                      await updateConfig((current) => ({
-                        glossaries: [
-                          ...current.glossaries.filter(
-                            (e) => e.k !== k || !!e.domain,
-                          ),
-                          { k, v },
-                        ],
-                      }));
-                    }}
+                    onSave={saveTerm}
                     onReplace={(replacement) => {
                       const pairs = matched.pairs.map((p, i) =>
                         i !== selectedTerm.paragraph
@@ -1702,6 +2040,30 @@ export function SidePanel({
                     }}
                   />
                 )}
+              {matched &&
+                pick &&
+                selectedSide &&
+                selectedWord &&
+                selectedWord.length <= 160 && (
+                  <Button
+                    class="side-lookup"
+                    variant="quiet"
+                    onMouseDown={preserveMouseSelection}
+                    onClick={(e) =>
+                      setLookup({
+                        reading: matched,
+                        word: selectedWord,
+                        entry: selectedEntry,
+                        side: selectedSide,
+                        paragraph: pick.paragraph,
+                        anchor: e.currentTarget as HTMLElement,
+                      })
+                    }
+                  >
+                    <Icon name="book" />
+                    {t("read.definition")}
+                  </Button>
+                )}
               <div
                 class="side-text-tools"
                 role="group"
@@ -1712,6 +2074,7 @@ export function SidePanel({
                   class="ui-button ui-button-quiet"
                   disabled={!matched}
                   title={t("read.pickHint")}
+                  aria-label={t("read.terms")}
                   onMouseDown={preserveMouseSelection}
                   onClick={() => {
                     const pane = resultBodyRef.current;
@@ -1724,51 +2087,43 @@ export function SidePanel({
                     setSelectedTerm(term);
                   }}
                 >
-                  {t("read.terms")}
+                  <Icon name="repeat" />
+                  <span>{t("read.terms")}</span>
                 </button>
                 {(["explain", "polish", "summarize"] as const).map((kind) => (
                   <Button
                     key={kind}
+                    title={t(`side.${kind}`)}
+                    aria-label={t(`side.${kind}`)}
                     variant="quiet"
                     disabled={
                       working || imageLoading || !!attachment || !source.trim()
                     }
                     onClick={() => void execute(kind)}
                   >
-                    {t(`side.${kind}`)}
+                    <Icon
+                      name={
+                        kind === "polish"
+                          ? "pen"
+                          : kind === "summarize"
+                            ? "list"
+                            : "book"
+                      }
+                    />
+                    <span>{t(`side.${kind}`)}</span>
                   </Button>
                 ))}
               </div>
-              <div class="side-footer-actions">
-                <div class="side-card-actions">
-                  <SpeechButton
-                    text={output}
-                    language={
-                      tool === "polish" ? config.sourceLanguage : targetLanguage
-                    }
-                    label={t("side.readResult")}
-                    rate={config.sidePanel.translationSpeechRate}
-                    rateLabel={t("side.translationSpeechRate")}
-                    onRateChange={(rate) =>
-                      savePanel({ translationSpeechRate: rate })
-                    }
-                    disabled={working}
-                  />
-                  <Button
-                    variant="quiet"
-                    disabled={!output}
-                    onClick={() => void copyText(output)}
-                  >
-                    {t("side.copyResult")}
-                  </Button>
-                  <Button
-                    variant="quiet"
-                    disabled={!correspondingSource}
-                    onMouseDown={preserveMouseSelection}
-                    onClick={() => void copyText(correspondingSource)}
-                  >
-                    {t("read.copyAlignedSource")}
-                  </Button>
+              <div class="copy-controls">
+                <Button
+                  variant="quiet"
+                  disabled={!output}
+                  onClick={() => void copyText(output)}
+                >
+                  <Icon name="copy" />
+                  {t("side.copyResult")}
+                </Button>
+                <ActionMenu label={t("side.copyOptions")} disabled={!matched}>
                   <Button
                     variant="quiet"
                     disabled={!matched}
@@ -1782,15 +2137,21 @@ export function SidePanel({
                   </Button>
                   <Button
                     variant="quiet"
-                    disabled={!currentEntry}
-                    aria-pressed={!!currentStar}
-                    onClick={() => {
-                      if (currentEntry) toggleStar(currentEntry);
-                    }}
+                    disabled={!correspondingSource}
+                    onMouseDown={preserveMouseSelection}
+                    onClick={() => void copyText(correspondingSource)}
                   >
-                    {currentStar ? t("read.unstar") : t("read.star")}
+                    {t("read.copyAlignedSource")}
                   </Button>
-                </div>
+                  <Button
+                    variant="quiet"
+                    disabled={!correspondingTranslation}
+                    onMouseDown={preserveMouseSelection}
+                    onClick={() => void copyText(correspondingTranslation)}
+                  >
+                    {t("read.copyAlignedTranslation")}
+                  </Button>
+                </ActionMenu>
               </div>
             </footer>
           </section>
@@ -1916,6 +2277,17 @@ export function SidePanel({
           )}
         </section>
       )}
+      {lookup && lookup.reading === matched && (
+        <TermCard
+          lookup={lookup}
+          client={client}
+          service={service}
+          entries={config.glossaries}
+          onClose={() => setLookup(undefined)}
+          onSave={saveTerm}
+          onCopy={copyText}
+        />
+      )}
       {failureText && (
         <div class="side-feedback side-error" role="alert">
           <strong>{t("side.errorTitle")}</strong>
@@ -1938,99 +2310,118 @@ export function SidePanel({
         </p>
       )}
       {activeTab === "translate" && (
-        <details class="side-history-disclosure">
-          <summary>
-            {t("side.history")} <span>{history.length}</span>
-          </summary>
-          {history.length ? (
-            <>
-              <div class="read-library-tools">
-                <input
-                  type="search"
-                  aria-label={t("read.search")}
-                  placeholder={t("read.search")}
-                  value={query}
-                  onInput={(e) => setQuery(e.currentTarget.value)}
-                />
+        <div class="side-bottom">
+          <div class="reading-switches">
+            <Toggle
+              checked={parallel}
+              label={t("read.parallel")}
+              onChange={(next) => savePanel({ parallel: next })}
+            />
+            <Button
+              variant="quiet"
+              title={focusMode ? "Esc" : t("side.enterFocus")}
+              onClick={() => setFocusMode(!focusMode)}
+            >
+              <Icon name={focusMode ? "shrink" : "expand"} />
+              {t(focusMode ? "side.exitFocus" : "side.enterFocus")}
+            </Button>
+          </div>
+          <details class="side-history-disclosure">
+            <summary>
+              <Icon name="history" />
+              {t("side.historyTitle")} <span>{history.length}</span>
+              <Icon name="down" />
+            </summary>
+            {history.length ? (
+              <>
+                <div class="read-library-tools">
+                  <input
+                    type="search"
+                    aria-label={t("read.search")}
+                    placeholder={t("read.search")}
+                    value={query}
+                    onInput={(e) => setQuery(e.currentTarget.value)}
+                  />
+                  <Button
+                    aria-pressed={onlyStars}
+                    onClick={() => setOnlyStars(!onlyStars)}
+                  >
+                    {t("read.stars")}
+                  </Button>
+                </div>
+                {!visibleHistory.length && <p>{t("read.noMatch")}</p>}
+                <ol class="side-history">
+                  {visibleHistory.map((item) => (
+                    <li key={`${item.createdAt}-${item.source}`}>
+                      <button
+                        type="button"
+                        disabled={working}
+                        onClick={() => {
+                          edited.current = true;
+                          imageRevision.current += 1;
+                          setImageLoading(false);
+                          setAttachment(undefined);
+                          setImageOriginal("");
+                          setSelectedTerm(undefined);
+                          setUndoPdf(undefined);
+                          setActiveParagraph(undefined);
+                          setReading(
+                            isReadingResult(item.reading)
+                              ? item.reading
+                              : {
+                                  from: item.from,
+                                  to: item.to,
+                                  pairs: [
+                                    {
+                                      source: item.source,
+                                      translation: item.translation,
+                                    },
+                                  ],
+                                },
+                          );
+                          setSource(item.source);
+                          setSourceEditing(false);
+                          setOutput(item.translation);
+                          setResultSource(item.source);
+                          setTool("translate");
+                          setFailure(undefined);
+                          setNotice(undefined);
+                          save((current) => ({
+                            sourceLanguage: item.from,
+                            sidePanel: {
+                              ...current.sidePanel,
+                              targetLanguage: item.to,
+                            },
+                          }));
+                        }}
+                      >
+                        <strong>{item.source}</strong>
+                        <span>{item.translation}</span>
+                      </button>
+                      <Button
+                        variant="quiet"
+                        aria-pressed={!!item.starred}
+                        onClick={() => toggleStar(item)}
+                      >
+                        {item.starred ? t("read.unstar") : t("read.star")}
+                      </Button>
+                    </li>
+                  ))}
+                </ol>
                 <Button
-                  aria-pressed={onlyStars}
-                  onClick={() => setOnlyStars(!onlyStars)}
+                  variant="quiet"
+                  onClick={() =>
+                    mutateHistory((items) => items.filter((e) => e.starred))
+                  }
                 >
-                  {t("read.stars")}
+                  {t("side.clearHistory")}
                 </Button>
-              </div>
-              {!visibleHistory.length && <p>{t("read.noMatch")}</p>}
-              <ol class="side-history">
-                {visibleHistory.map((item) => (
-                  <li key={`${item.createdAt}-${item.source}`}>
-                    <button
-                      type="button"
-                      disabled={working}
-                      onClick={() => {
-                        edited.current = true;
-                        imageRevision.current += 1;
-                        setImageLoading(false);
-                        setAttachment(undefined);
-                        setImageOriginal("");
-                        setSelectedTerm(undefined);
-                        setUndoPdf(undefined);
-                        setActiveParagraph(undefined);
-                        setReading(
-                          isReadingResult(item.reading)
-                            ? item.reading
-                            : {
-                                from: item.from,
-                                to: item.to,
-                                pairs: [
-                                  {
-                                    source: item.source,
-                                    translation: item.translation,
-                                  },
-                                ],
-                              },
-                        );
-                        setSource(item.source);
-                        setSourceEditing(false);
-                        setOutput(item.translation);
-                        setResultSource(item.source);
-                        setTool("translate");
-                        setFailure(undefined);
-                        setNotice(undefined);
-                        save((current) => ({
-                          sourceLanguage: item.from,
-                          sidePanel: {
-                            ...current.sidePanel,
-                            targetLanguage: item.to,
-                          },
-                        }));
-                      }}
-                    >
-                      <strong>{item.source}</strong>
-                      <span>{item.translation}</span>
-                    </button>
-                    <Button
-                      variant="quiet"
-                      aria-pressed={!!item.starred}
-                      onClick={() => toggleStar(item)}
-                    >
-                      {item.starred ? t("read.unstar") : t("read.star")}
-                    </Button>
-                  </li>
-                ))}
-              </ol>
-              <Button
-                variant="quiet"
-                onClick={() =>
-                  mutateHistory((items) => items.filter((e) => e.starred))
-                }
-              >
-                {t("side.clearHistory")}
-              </Button>
-            </>
-          ) : (
-            <p class="ui-status">{t("side.noHistory")}</p>
-          )}
-        </details>
+              </>
+            ) : (
+              <p class="ui-status">{t("side.noHistory")}</p>
+            )}
+          </details>
+        </div>
       )}
     </main>
   );

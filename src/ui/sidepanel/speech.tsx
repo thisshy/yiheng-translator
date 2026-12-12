@@ -1,3 +1,4 @@
+import { Icon } from "./icons";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { detectLang, normalizeLang } from "../../shared/lang";
 import { Button } from "../shared/components";
@@ -254,7 +255,7 @@ export function SpeechButton({
           }
           onClick={toggleSpeech}
         >
-          {active ? "停止朗读" : "朗读"}
+          <Icon name={active ? "stop" : "volume"} />
         </Button>
         {onRateChange && (
           <select

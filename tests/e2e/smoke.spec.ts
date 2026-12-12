@@ -410,6 +410,56 @@ test("loads the translation workspace and round-trips text through the mock serv
   }
 });
 
+test("keeps translated paragraphs aligned, then lets the reader unlink panes", async ({
+  playwright,
+}) => {
+  const { context, worker, extensionId } = await launchExtension(playwright);
+  try {
+    await selectMockService(worker, { uiLanguage: "zh-CN" });
+    const page = await context.newPage();
+    await page.setViewportSize({ width: 1366, height: 768 });
+    const sample = Array.from(
+      { length: 15 },
+      (_, i) =>
+        `Paragraph ${i + 1}. The stars orbit faster as the system loses energy.`,
+    ).join("\n\n");
+    await page.goto(`chrome-extension://${extensionId}/translator.html`);
+    await page.locator("#side-source").fill(sample);
+    await page.getByRole("button", { name: "翻译文字" }).click();
+    const left = page.locator(".side-source-body"),
+      right = page.locator(".side-result-body");
+    await expect(left.locator(".read-paragraph")).toHaveCount(15);
+    await left.locator("#read-source-1").hover();
+    await expect(right.locator("#read-result-1")).toHaveAttribute(
+      "data-hovered",
+      "true",
+    );
+    await left.evaluate((e) => {
+      e.scrollTop = 150;
+    });
+    await expect
+      .poll(() => right.evaluate((e) => e.scrollTop))
+      .toBeGreaterThan(145);
+    await page.locator(".reading-switches .ui-toggle").click();
+    await expect(page.locator(".side-workspace")).toHaveAttribute(
+      "data-linked",
+      "false",
+    );
+    await right.evaluate((e) => {
+      e.scrollTop = 0;
+    });
+    await expect
+      .poll(() => left.evaluate((e) => e.scrollTop))
+      .toBeGreaterThan(145);
+    await page.getByRole("button", { name: "更多复制方式" }).click();
+    await expect(page.getByRole("button", { name: "复制双语" })).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(page.locator(".copy-menu .side-popover")).toHaveCount(0);
+  } finally {
+    await context.close();
+  }
+});
+
 test("scrolls a long translation in the result pane", async ({
   playwright,
 }) => {

@@ -362,6 +362,8 @@ export const configSchema: z.ZodType<Config> = z.object({
         .regex(/^#[0-9a-f]{6}$/i)
         .optional()
         .catch(undefined),
+      artwork: z.boolean().optional(),
+      parallel: z.boolean().optional(),
       sourceSpeechRate: z.number().min(0.5).max(2).default(0.8),
       translationSpeechRate: z.number().min(0.5).max(2).default(1),
     })

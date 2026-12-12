@@ -274,6 +274,68 @@ describe("SidePanel", () => {
     expect(assistant.stream).toHaveBeenCalledTimes(1);
   });
 
+  it("shows the paper and its term card locally, copies TeX and exits focus with Escape", async () => {
+    const assistant = idleAssistant();
+    const view = render(<SidePanel assistant={assistant} />);
+    const sample = await screen.findByRole<HTMLButtonElement>("button", {
+      name: "试读论文示例",
+    });
+    await waitFor(() => expect(sample.disabled).toBe(false));
+    fireEvent.click(sample);
+    fireEvent.click(await screen.findByRole("button", { name: "chirp mass" }));
+    await screen.findByRole("dialog", { name: "术语释义" });
+    fireEvent.click(screen.getByRole("button", { name: "复制术语" }));
+    expect(writeClipboard).toHaveBeenCalledWith("chirp mass · 啁啾质量");
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(screen.queryByRole("dialog")).toBeNull();
+    fireEvent.click(
+      screen.getAllByRole("button", { name: "复制 LaTeX 公式" })[0],
+    );
+    expect(writeClipboard).toHaveBeenCalledWith(
+      String.raw`\mathcal{M}=\frac{(m_1m_2)^{3/5}}{(m_1+m_2)^{1/5}}`,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "专注阅读" }));
+    expect(
+      view.container.querySelector("main")?.getAttribute("data-focus"),
+    ).toBe("true");
+    fireEvent.keyDown(window, { key: "Escape" });
+    expect(
+      view.container.querySelector("main")?.getAttribute("data-focus"),
+    ).toBe("false");
+    expect(assistant.complete).not.toHaveBeenCalled();
+    expect(assistant.stream).not.toHaveBeenCalled();
+    expect(storage.kSidePanelHistory).toEqual([]);
+  });
+
+  it("defines matching glossary terms only on demand without replacing the translation", async () => {
+    storage.config = {
+      ...DEFAULT_CONFIG,
+      glossaries: [{ k: "chirp mass", v: "啁啾质量" }],
+    };
+    const assistant = idleAssistant();
+    vi.mocked(assistant.complete)
+      .mockResolvedValueOnce("测量啁啾质量。")
+      .mockResolvedValueOnce(
+        JSON.stringify({
+          source: "chirp mass",
+          translation: "啁啾质量",
+          definition: "由双星质量决定。",
+        }),
+      );
+    const view = render(<SidePanel assistant={assistant} />);
+    const source = await screen.findByLabelText("输入要翻译的文字");
+    fireEvent.input(source, { target: { value: "Measure the chirp mass." } });
+    fireEvent.click(screen.getByRole("button", { name: "翻译文字" }));
+    const term = await screen.findByRole("button", { name: "啁啾质量" });
+    expect(assistant.complete).toHaveBeenCalledTimes(1);
+    fireEvent.click(term);
+    await screen.findByText("由双星质量决定。");
+    expect(view.container.querySelector(".side-output")?.textContent).toBe(
+      "测量啁啾质量。",
+    );
+    expect(assistant.complete).toHaveBeenCalledTimes(2);
+  });
+
   it("renders source and translation formulas while preserving editable and copied LaTeX", async () => {
     const original = String.raw`Energy \(E=mc^2\).`;
     const translation = String.raw`能量 \(E=mc^2\)。\n\[\frac{a}{b}=\sqrt{x}\]`;
@@ -456,6 +518,7 @@ describe("SidePanel", () => {
         .querySelector("#read-result-1")
         ?.getAttribute("data-active"),
     ).toBe("true");
+    fireEvent.click(screen.getByRole("button", { name: "更多复制方式" }));
     fireEvent.click(screen.getByRole("button", { name: "复制双语" }));
     expect(writeClipboard).toHaveBeenCalledWith(
       "The first paragraph.\n首段。\n\n补充。\n\nThe second paragraph.\n末段。",
@@ -716,6 +779,7 @@ describe("SidePanel", () => {
     const assistant = imageAssistant();
     render(<SidePanel assistant={assistant} />);
     await screen.findByLabelText("输入要翻译的文字");
+    fireEvent.click(screen.getByRole("button", { name: "图片" }));
     fireEvent.click(screen.getByRole("button", { name: "截取网页" }));
     await screen.findByRole("img", { name: "待翻译的图片" });
     expect(browserMock.tabs.captureVisibleTab).toHaveBeenCalledWith(2, {
@@ -932,7 +996,7 @@ describe("SidePanel", () => {
     const assistant = idleAssistant();
     render(<SidePanel assistant={assistant} />);
     await screen.findByLabelText("输入要翻译的文字");
-    fireEvent.click(screen.getByRole("tab", { name: "页面" }));
+    fireEvent.click(screen.getByRole("tab", { name: "网页翻译" }));
     await screen.findByText("Article");
     currentTab = {
       id: 12,

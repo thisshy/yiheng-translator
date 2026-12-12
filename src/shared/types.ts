@@ -355,6 +355,8 @@ export interface Config {
     fontSize: number;
     fontFamily: "system" | "yahei" | "song";
     theme: "system" | "light" | "dark";
+    artwork?: boolean;
+    parallel?: boolean;
     backgroundColor?: string;
     sourceSpeechRate: number;
     translationSpeechRate: number;

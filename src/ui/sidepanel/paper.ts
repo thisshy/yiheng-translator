@@ -4,6 +4,9 @@ import type { Config } from "../../shared/types";
 export const paperPresets = {
   warm: "#e9e4d8",
   sage: "#cadaca",
+  green: "#c7d7c8",
+  white: "#ffffff",
+  night: "#14221e",
   mist: "#d4dfe7",
   grey: "#b7b9b8",
 } as const;
