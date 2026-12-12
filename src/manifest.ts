@@ -1,10 +1,21 @@
 import { defineManifest } from "@crxjs/vite-plugin";
 
+const icons = {
+  16: "icons/icon-16.png",
+  20: "icons/icon-20.png",
+  24: "icons/icon-24.png",
+  32: "icons/icon-32.png",
+  48: "icons/icon-48.png",
+  64: "icons/icon-64.png",
+  128: "icons/icon-128.png",
+};
+
 export default defineManifest({
   manifest_version: 3,
   name: "译衡",
   description: "Paragraph-level bilingual web translation.",
-  version: "0.0.28",
+  version: "0.0.29",
+  icons,
   permissions: [
     "storage",
     "alarms",
@@ -80,6 +91,7 @@ export default defineManifest({
   },
   options_page: "options.html",
   action: {
+    default_icon: icons,
     default_title: "译衡 · 打开翻译工作台",
   },
 });
