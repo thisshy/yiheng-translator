@@ -8,10 +8,10 @@
 </p>
 
 <p align="center">
-  <a href="#安装译衡"><strong>安装</strong></a> &nbsp;·&nbsp; <a href="#网页对照">网页对照</a> &nbsp;·&nbsp; <a href="#论文精读">论文精读</a> &nbsp;·&nbsp; <a href="#图片与文件">图片与文件</a> &nbsp;·&nbsp; <a href="#进阶设置">设置</a>
+  <a href="#安装译衡"><strong>安装</strong></a> &nbsp;·&nbsp; <a href="#网页对照">网页</a> &nbsp;·&nbsp; <a href="#论文精读">论文</a> &nbsp;·&nbsp; <a href="#图片与文件">文件</a> &nbsp;·&nbsp; <a href="#进阶设置">设置</a>
 </p>
 
-**译衡（Yiheng Translator）** 是一款开源双语翻译扩展。浏览网页时，译文紧跟在每段原文下方。遇到值得细读的段落，选中文字，右键选择「打开翻译工作台」，就能对照原文核对术语和公式。
+**译衡（Yiheng Translator）** 是一款开源双语翻译扩展。读网页时，译文紧跟在每段原文下方。选中文字，右键选择「打开翻译工作台」，还能逐段核对译文、术语和公式。
 
 ## 网页对照
 
