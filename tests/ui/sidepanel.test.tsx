@@ -258,6 +258,7 @@ describe("SidePanel", () => {
       expect.any(Function),
       expect.any(AbortSignal),
     );
+    fireEvent.click(screen.getByRole("button", { name: "更多复制方式" }));
     fireEvent.click(screen.getByRole("button", { name: "复制译文" }));
     await waitFor(() => expect(writeClipboard).toHaveBeenCalledWith("你好"));
     await screen.findByText("已复制");
@@ -354,6 +355,7 @@ describe("SidePanel", () => {
       view.container.querySelectorAll(".side-source-preview .katex"),
     ).toHaveLength(1);
     expect(source.hidden).toBe(true);
+    fireEvent.click(screen.getByRole("button", { name: "更多复制方式" }));
     fireEvent.click(screen.getByRole("button", { name: "复制译文" }));
     await waitFor(() =>
       expect(writeClipboard).toHaveBeenCalledWith(translation),
@@ -491,6 +493,56 @@ describe("SidePanel", () => {
       await screen.findByText("译文会显示在这里");
     },
   );
+
+  it("copies the matching source directly and returns to the full source after deselection", async () => {
+    const highlights = new Map();
+    vi.stubGlobal("CSS", { highlights });
+    vi.stubGlobal("Highlight", class {});
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        observe() {}
+        disconnect() {}
+      },
+    );
+    const originalRects = Range.prototype.getClientRects;
+    Object.defineProperty(Range.prototype, "getClientRects", {
+      configurable: true,
+      value: () => [],
+    });
+    const assistant = idleAssistant();
+    vi.mocked(assistant.complete)
+      .mockResolvedValueOnce("第一段。")
+      .mockResolvedValueOnce("第二段。");
+    const view = render(<SidePanel assistant={assistant} />);
+    const input = await screen.findByLabelText("输入要翻译的文字");
+    const original = "First.\n\nSecond.";
+    fireEvent.input(input, { target: { value: original } });
+    fireEvent.click(screen.getByRole("button", { name: "翻译文字" }));
+    const result = await screen.findByText("第二段。");
+    const copy = screen.getByRole("button", { name: "复制原文" });
+    expect(screen.queryByRole("button", { name: "复制译文" })).toBeNull();
+    const selection = window.getSelection()!;
+    const range = document.createRange();
+    range.selectNodeContents(result);
+    selection.removeAllRanges();
+    selection.addRange(range);
+    fireEvent(document, new Event("selectionchange"));
+    await waitFor(() => expect(copy.title).toBe("复制对应原文"));
+    expect(fireEvent.mouseDown(copy, { button: 0 })).toBe(false);
+    fireEvent.click(copy);
+    expect(writeClipboard).toHaveBeenLastCalledWith("Second.");
+    selection.removeAllRanges();
+    fireEvent(document, new Event("selectionchange"));
+    await waitFor(() => expect(copy.title).toBe(""));
+    fireEvent.click(copy);
+    expect(writeClipboard).toHaveBeenLastCalledWith(original);
+    view.unmount();
+    Object.defineProperty(Range.prototype, "getClientRects", {
+      configurable: true,
+      value: originalRects,
+    });
+  });
 
   it("aligns actual translation units, keeps favorites searchable and swaps complete text", async () => {
     const assistant = idleAssistant();
@@ -1159,7 +1211,7 @@ describe("SidePanel", () => {
       ),
     );
     writeClipboard.mockRejectedValueOnce(new Error("Clipboard unavailable"));
-    fireEvent.click(screen.getByRole("button", { name: "复制译文" }));
+    fireEvent.click(screen.getByRole("button", { name: "复制原文" }));
     const alert = await screen.findByRole("alert");
     expect(alert.textContent).toContain("复制失败，请手动选择文字复制");
     expect(screen.queryByRole("button", { name: "重试" })).toBeNull();

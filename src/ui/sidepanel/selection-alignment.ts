@@ -236,7 +236,7 @@ export function useSelectionAlignment(
     let request: AbortController | undefined;
     let dragging = false;
     let mouseAnchor: number | undefined;
-    let provisional = false;
+    let clearOnDeselect = false;
 
     const layout = () => {
       if (editor.value !== editorValue) {
@@ -389,10 +389,10 @@ export function useSelectionAlignment(
       const selection = readSelection();
       if (!selection) {
         previousKey = "";
-        if (provisional) {
+        if (clearOnDeselect) {
           clear();
           setAlignment(undefined);
-          provisional = false;
+          clearOnDeselect = false;
         } else cancelLookup();
         return;
       }
@@ -409,7 +409,8 @@ export function useSelectionAlignment(
       const selected = selectedParagraph.slice(pick.start, pick.end);
       const show = (copyText?: string, bounds?: Bounds) => {
         paint(selection, bounds);
-        provisional = !copyText;
+        // The main copy button returns to the full source when the result selection clears.
+        clearOnDeselect = side === "translation" || !copyText;
         setAlignment({ reading, selection, copyText });
       };
       if (picks.length !== 1 || selected === selectedParagraph.trim()) {

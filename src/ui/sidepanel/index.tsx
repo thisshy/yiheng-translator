@@ -594,10 +594,10 @@ export function SidePanel({
     window.getSelection()?.isCollapsed !== false;
   const correspondingTranslation =
     alignment?.selection.side === "source" ? alignment.copyText : undefined;
-  const correspondingSource =
+  const sourceToCopy =
     alignment?.selection.side === "translation"
       ? alignment.copyText
-      : undefined;
+      : sourceText;
   const copyText = async (text?: string) => {
     if (!text) return;
     try {
@@ -2166,13 +2166,19 @@ export function SidePanel({
               <div class="copy-controls">
                 <Button
                   variant="quiet"
-                  disabled={!output}
-                  onClick={() => void copyText(output)}
+                  disabled={!sourceToCopy}
+                  title={
+                    alignment?.selection.side === "translation"
+                      ? t("read.copyAlignedSource")
+                      : undefined
+                  }
+                  onMouseDown={preserveMouseSelection}
+                  onClick={() => void copyText(sourceToCopy)}
                 >
                   <Icon name="copy" />
-                  {t("side.copyResult")}
+                  {t("side.copySource")}
                 </Button>
-                <ActionMenu label={t("side.copyOptions")} disabled={!matched}>
+                <ActionMenu label={t("side.copyOptions")} disabled={!output}>
                   <Button
                     variant="quiet"
                     disabled={!matched}
@@ -2186,11 +2192,10 @@ export function SidePanel({
                   </Button>
                   <Button
                     variant="quiet"
-                    disabled={!correspondingSource}
-                    onMouseDown={preserveMouseSelection}
-                    onClick={() => void copyText(correspondingSource)}
+                    disabled={!output}
+                    onClick={() => void copyText(output)}
                   >
-                    {t("read.copyAlignedSource")}
+                    {t("side.copyResult")}
                   </Button>
                   <Button
                     variant="quiet"
