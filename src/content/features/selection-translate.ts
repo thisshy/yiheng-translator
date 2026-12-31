@@ -106,8 +106,12 @@ function formula(target: HTMLElement, value: string) {
   if (!/\\[([]|\\begin\{|\$[^$]+\$/.test(value)) return;
   void import("../../shared/math-render")
     .then(({ renderMathText }) => {
-      if (target.isConnected && target.textContent === value)
-        renderMathText(target, value, true);
+      if (!target.isConnected || target.textContent !== value) return;
+      renderMathText(target, value, true);
+      // MathML does not wrap. Keep oversized equations readable as source text.
+      if (target.clientWidth && target.scrollWidth > target.clientWidth) {
+        target.textContent = value;
+      }
     })
     .catch(() => {
       /* Leave readable source text if math rendering is unavailable. */

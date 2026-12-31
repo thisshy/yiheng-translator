@@ -15,6 +15,11 @@ const DELIMITERS: DelimiterSpec[] = [
   { left: "$", right: "$", display: false },
 ];
 
+// In selection cards a closing dollar cannot start another price (e.g. "$100k ... $100k").
+const CARD_DELIMITERS = DELIMITERS.filter(({ left }) => left !== "$");
+const INLINE_MATH =
+  /(?<![\\$])\$(?![\s$])((?:\\.|[^$\\\n])+?)(?<!\s)\$(?![\d$])/g;
+
 // Keep code examples literal and never interpret model output as HTML.
 const CODE = /```[\s\S]*?(?:```|$)|~~~[\s\S]*?(?:~~~|$)|`[^`\n]*`/g;
 
@@ -33,9 +38,12 @@ export function renderMathText(
 ): void {
   const document = element.ownerDocument;
   const fragment = document.createDocumentFragment();
+  const appendProse = (value: string) => {
+    fragment.append(native ? value.replace(INLINE_MATH, "\\($1\\)") : value);
+  };
   let end = 0;
   for (const match of text.matchAll(CODE)) {
-    fragment.append(document.createTextNode(text.slice(end, match.index)));
+    appendProse(text.slice(end, match.index));
     const code = document.createElement(
       match[0].startsWith("```") || match[0].startsWith("~~~") ? "pre" : "code",
     );
@@ -43,10 +51,10 @@ export function renderMathText(
     fragment.append(code);
     end = match.index + match[0].length;
   }
-  fragment.append(document.createTextNode(text.slice(end)));
+  appendProse(text.slice(end));
   element.replaceChildren(fragment);
   renderMathInElement(element, {
-    delimiters: DELIMITERS,
+    delimiters: native ? CARD_DELIMITERS : DELIMITERS,
     output: native ? "mathml" : "htmlAndMathml",
     throwOnError: false,
     trust: false,

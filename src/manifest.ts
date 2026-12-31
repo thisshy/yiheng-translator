@@ -14,7 +14,7 @@ export default defineManifest({
   manifest_version: 3,
   name: "译衡",
   description: "Paragraph-level bilingual web translation.",
-  version: "0.0.34",
+  version: "0.0.35",
   icons,
   permissions: [
     "storage",

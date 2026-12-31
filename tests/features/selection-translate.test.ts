@@ -114,6 +114,43 @@ describe("selection translation", () => {
     dispose();
   });
 
+  it("keeps prices as wrapping prose alongside real inline math", async () => {
+    const ctx: FeatureContext = {
+      config: {
+        sourceLanguage: "en",
+        targetLanguage: "zh-CN",
+        selection: { enabled: true, dictionary: false },
+      } as FeatureContext["config"],
+      rule: { matches: ["<all_urls>"] },
+      translateText: vi
+        .fn()
+        .mockResolvedValue("支付了 $100k，又支付了 $100k。公式 $x^2$"),
+      translateParagraph: vi.fn(),
+      toggleTranslate: vi.fn(),
+      isTranslated: vi.fn(),
+    };
+    const dispose = init(ctx);
+    const text =
+      "They refused to refund the $100k I paid for research. I paid $100k. See $x^2$.";
+    document.dispatchEvent(
+      new CustomEvent("imt:translate-selection", { detail: { text } }),
+    );
+    const card = document.querySelector('[data-imt="selection"]')!.shadowRoot!;
+    await vi.waitFor(() =>
+      expect(card.querySelectorAll("math")).toHaveLength(2),
+    );
+    expect(card.querySelector(".source")!.textContent).toContain(
+      text.split(" See")[0],
+    );
+    expect(card.querySelector(".result")!.textContent).toContain(
+      "支付了 $100k，又支付了 $100k。",
+    );
+    expect(
+      [...card.querySelectorAll("annotation")].map((el) => el.textContent),
+    ).toEqual(["x^2", "x^2"]);
+    dispose();
+  });
+
   it("renders a structured dictionary directly for a single word", async () => {
     const paragraph = document.createElement("p");
     paragraph.textContent = "hello";
