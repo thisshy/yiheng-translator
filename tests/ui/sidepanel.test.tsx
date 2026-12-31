@@ -662,6 +662,43 @@ describe("SidePanel", () => {
     );
   });
 
+  it("cleans just the pasted range, preserving paragraphs, caret and undo", async () => {
+    render(<SidePanel assistant={idleAssistant()} />);
+    const input =
+      await screen.findByLabelText<HTMLTextAreaElement>("输入要翻译的文字");
+    fireEvent.input(input, { target: { value: "Keep\nthis [here] end" } });
+    input.setSelectionRange(10, 16);
+    const raw =
+      "A black hole merger in\r\nanother galaxy.\r\n\r\n另一段的\r\n内容。";
+    const formatted =
+      "A black hole merger in another galaxy.\n\n另一段的内容。";
+    fireEvent.paste(input, {
+      clipboardData: { items: [], getData: () => raw },
+    });
+    expect(input.value).toBe("Keep\nthis " + formatted + " end");
+    expect(input.selectionStart).toBe(10 + formatted.length);
+    fireEvent.click(screen.getByRole("button", { name: "撤销整理" }));
+    expect(input.value).toBe(
+      "Keep\nthis " + raw.replaceAll("\r\n", "\n") + " end",
+    );
+  });
+
+  it("applies the same cleanup to the paste button", async () => {
+    render(<SidePanel assistant={idleAssistant()} />);
+    const input =
+      await screen.findByLabelText<HTMLTextAreaElement>("输入要翻译的文字");
+    fireEvent.input(input, { target: { value: "old text" } });
+    vi.mocked(navigator.clipboard.readText).mockResolvedValueOnce(
+      "First\nline.\n\nSecond\nline.",
+    );
+    fireEvent.click(screen.getByRole("button", { name: "粘贴" }));
+    await waitFor(() =>
+      expect(input.value).toBe("First line.\n\nSecond line."),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "撤销整理" }));
+    expect(input.value).toBe("First\nline.\n\nSecond\nline.");
+  });
+
   it("can undo PDF cleanup before translation", async () => {
     render(<SidePanel assistant={idleAssistant()} />);
     const input = await screen.findByLabelText("输入要翻译的文字");

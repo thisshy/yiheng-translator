@@ -677,16 +677,33 @@ export function SidePanel({
       ],
     }));
   };
+  const pasteSource = (raw: string, editor?: HTMLTextAreaElement) => {
+    const text = raw.replace(/\r\n?/g, "\n");
+    const formatted = cleanPdfText(text);
+    // Let native paste handle unmodified text and its normal undo history.
+    if (editor && formatted === text) return false;
+
+    let before = text;
+    if (editor) {
+      const { value, selectionStart, selectionEnd } = editor;
+      before =
+        value.slice(0, selectionStart) + text + value.slice(selectionEnd);
+      editor.setRangeText(formatted, selectionStart, selectionEnd, "end");
+    }
+    const after = editor?.value ?? formatted;
+    edited.current = true;
+    setUndoPdf(before === after ? undefined : { before, after });
+    setSelectedTerm(undefined);
+    setFailure(undefined);
+    setSource(after);
+    setSourceEditing(!!editor);
+    return true;
+  };
   const pasteText = async () => {
     try {
       const text = await navigator.clipboard.readText();
       if (!text || !mounted.current || controller.current) return;
-      edited.current = true;
-      setUndoPdf(undefined);
-      setSelectedTerm(undefined);
-      setFailure(undefined);
-      setSource(text);
-      setSourceEditing(false);
+      pasteSource(text);
       sourceRef.current?.focus();
     } catch {
       setFailure(t("side.pasteFailed"));
@@ -1092,9 +1109,15 @@ export function SidePanel({
       onPaste={(event) => {
         if (activeTab !== "translate") return;
         const file = pastedImage(event.clipboardData?.items ?? []);
-        if (!file) return;
-        event.preventDefault();
-        void loadImage(() => readImageFile(file));
+        if (file) {
+          event.preventDefault();
+          void loadImage(() => readImageFile(file));
+          return;
+        }
+        const editor = sourceRef.current;
+        if (!editor || event.target !== editor || attachment || working) return;
+        const text = event.clipboardData?.getData("text/plain");
+        if (text && pasteSource(text, editor)) event.preventDefault();
       }}
     >
       <header class="side-header">
@@ -1720,6 +1743,7 @@ export function SidePanel({
                   readOnly={working}
                   onInput={(event) => {
                     edited.current = true;
+                    setUndoPdf(undefined);
                     setSourceEditing(true);
                     if (attachment) setImageOriginal(event.currentTarget.value);
                     else setSource(event.currentTarget.value);
