@@ -144,7 +144,6 @@
 .side-card-header,
 .side-card-actions,
 .side-speech-actions,
-.side-quick,
 .side-card-footer,
 .side-source-tools,
 .side-text-tools,
@@ -514,26 +513,6 @@
   background: linear-gradient(var(--ui-accent), var(--ui-accent))
     var(--pane-pad) calc(var(--inset) + 0.35em) / 2px 1.35em no-repeat;
 }
-.side-quick {
-  gap: 12px;
-  position: absolute;
-  left: var(--pane-pad);
-  right: var(--pane-pad);
-  top: calc(var(--inset) + var(--side-font-size) * 2 + 24px);
-  flex-wrap: wrap;
-}
-.side-quick .ui-button {
-  min-height: 41px;
-  border-radius: 10px;
-  color: var(--ui-accent);
-}
-.side-quick .ui-button:first-child {
-  padding-inline: 13px;
-  background: var(--wash);
-  border: 1px solid #28734815;
-  font-weight: 500;
-}
-.side-quick kbd,
 .side-shortcut {
   border-radius: 5px;
   font:
@@ -541,14 +520,6 @@
     sans-serif;
   padding: 3px 6px;
   letter-spacing: 0.01em;
-}
-.side-quick kbd {
-  background: var(--ui-panel);
-  border: 1px solid var(--ui-border);
-  color: var(--ui-muted);
-}
-.side-quick .wb-arrow {
-  width: 16px;
 }
 .side-result-body[data-landscape="true"] {
   position: relative;
@@ -1082,14 +1053,6 @@
   .side-run-row .side-translate-button {
     min-width: 81px;
   }
-  .side-quick {
-    gap: 5px;
-  }
-  .side-quick .ui-button {
-    padding-inline: 7px;
-    font-size: 13px;
-    gap: 6px;
-  }
   .copy-controls {
     font-size: 14px;
   }
@@ -1104,8 +1067,7 @@
   .side-card-header label,
   .side-card-header h2,
   .side-source-tools > button[aria-label] span,
-  .side-text-tools span,
-  .side-quick .wb-arrow {
+  .side-text-tools span {
     display: none;
   }
   .side-text-tools .wb-icon {
@@ -1182,7 +1144,6 @@
   .side-result-card .side-card-header {
     padding-inline: 15px;
   }
-  .side-quick .wb-arrow,
   .side-card-header label,
   .side-card-header h2,
   .side-run-row small {
@@ -1245,7 +1206,6 @@
 @media (max-width: 420px) {
   .copy-controls .wb-copy,
   .side-history-disclosure summary span,
-  .side-quick kbd,
   .side-header-actions .paper-trigger .wb-down {
     display: none;
   }
@@ -1261,17 +1221,11 @@
   .side-text-tools .ui-button {
     padding: 0 5px;
   }
-  .side-quick .ui-button {
-    padding: 0 6px;
-  }
   .side-speech-rate {
     max-width: 60px;
   }
   .side-navigation button {
     padding-inline: 6px;
-  }
-  .side-quick {
-    top: 70px;
   }
 }
 @media (prefers-reduced-motion: reduce) {

@@ -3,62 +3,14 @@ import { useLayoutEffect } from "preact/hooks";
 import type { GlossaryEntry } from "../../shared/types";
 import type { ReadingResult } from "./reading";
 
-const mass = String.raw`$$\mathcal{M}=\frac{(m_1m_2)^{3/5}}{(m_1+m_2)^{1/5}}$$`;
-export const sampleTerm = { k: "chirp mass", v: "啁啾质量" };
-export const sampleReading: ReadingResult = {
-  from: "en",
-  to: "zh-CN",
-  pairs: [
-    {
-      source: "Gravitational waves from binary neutron stars",
-      translation: "双中子星系统的引力波",
-    },
-    {
-      source:
-        "As two neutron stars spiral toward each other, gravitational waves carry away orbital energy. The stars orbit faster, and the waves grow stronger and rise in frequency.",
-      translation:
-        "两颗中子星在旋近过程中不断通过引力波损失轨道能量。随着两颗星绕转得越来越快，引力波的振幅和频率也随之升高。",
-    },
-    {
-      source:
-        "During the early inspiral, the frequency evolution depends mainly on the chirp mass, a combination of the component masses $m_1$ and $m_2$ given by",
-      translation:
-        "在旋近早期，引力波频率的演化主要由啁啾质量决定。设两颗中子星的质量分别为 $m_1$ 和 $m_2$，其定义为",
-    },
-    { source: mass, translation: mass },
-    {
-      source:
-        "Near merger, tidal forces deform the stars and shift the phase of the waveform. Measuring this shift helps constrain the equation of state of dense matter.",
-      translation:
-        "临近并合时，潮汐力使中子星发生形变，进而引起引力波相位偏移。通过测量这一偏移，我们可以约束致密物质的状态方程。",
-    },
-  ],
-};
-
-export const reverseSample: ReadingResult = {
-  from: sampleReading.to,
-  to: sampleReading.from,
-  pairs: sampleReading.pairs.map(({ source, translation }) => ({
-    source: translation,
-    translation: source,
-  })),
-};
-const reverseTerm = { k: sampleTerm.v, v: sampleTerm.k };
-export function isSample(reading: ReadingResult | null) {
-  return reading === sampleReading || reading === reverseSample;
-}
-
 export function readingTerms(
   reading: ReadingResult | null,
   entries: GlossaryEntry[],
 ) {
   if (!reading) return [];
-  const candidates =
-    reading === sampleReading
-      ? [sampleTerm]
-      : reading === reverseSample
-        ? [reverseTerm]
-        : entries.filter((e) => !e.domain && e.k.trim() && e.v.trim());
+  const candidates = entries.filter(
+    (e) => !e.domain && e.k.trim() && e.v.trim(),
+  );
   return reading.pairs.map((p) =>
     candidates.filter(
       (e) => p.source.includes(e.k) && p.translation.includes(e.v),

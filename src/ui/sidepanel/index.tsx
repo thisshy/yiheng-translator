@@ -68,14 +68,7 @@ import { hasMath, MathText } from "./math-text";
 import { BrandMark, Icon } from "./icons";
 import { ActionMenu } from "./workbench-controls";
 import { TermCard, type TermLookup } from "./term-card";
-import {
-  sampleReading,
-  reverseSample,
-  isSample,
-  readingTerms,
-  useParallelLayout,
-  hasPaperTitle,
-} from "./reading-view";
+import { readingTerms, useParallelLayout, hasPaperTitle } from "./reading-view";
 import { useSelectionAlignment } from "./selection-alignment";
 import {
   loadDraft,
@@ -383,7 +376,7 @@ export function SidePanel({
       ? output.slice(0, progress.ends.at(-1) ?? 0)
       : output;
   useEffect(() => {
-    if (!draftReady || isSample(reading)) return;
+    if (!draftReady) return;
     const save = () => {
       void saveDraft({
         source,
@@ -466,7 +459,6 @@ export function SidePanel({
       ? reading
       : null;
   const parallel = config?.sidePanel.parallel !== false;
-  const sample = matched && isSample(matched) ? matched : null;
   const terms = useMemo(
     () => readingTerms(matched, config?.glossaries ?? []),
     [matched, config?.glossaries],
@@ -513,7 +505,7 @@ export function SidePanel({
     sourceBodyRef,
     resultBodyRef,
     sourceRef,
-    activeTab === "translate" && !sample ? matched : null,
+    activeTab === "translate" ? matched : null,
     workspaceService,
     client,
     config?.glossaries,
@@ -535,18 +527,17 @@ export function SidePanel({
   const language =
     config.sourceLanguage === "auto" ? detectedLanguage : config.sourceLanguage;
   const undoAvailable = !!undoPdf && undoPdf.after === source;
-  const currentEntry =
-    matched && !sample
-      ? {
-          source: resultSource,
-          translation: output,
-          reading: matched,
-          from: matched.from,
-          to: matched.to,
-          service,
-          createdAt: Date.now(),
-        }
-      : undefined;
+  const currentEntry = matched
+    ? {
+        source: resultSource,
+        translation: output,
+        reading: matched,
+        from: matched.from,
+        to: matched.to,
+        service,
+        createdAt: Date.now(),
+      }
+    : undefined;
   const sameEntry = (a: TranslationHistoryItem, b: TranslationHistoryItem) =>
     a.source === b.source &&
     a.translation === b.translation &&
@@ -686,27 +677,6 @@ export function SidePanel({
       ],
     }));
   };
-  const showSample = () => {
-    edited.current = true;
-    const text = sampleReading.pairs.map((p) => p.source).join("\n\n");
-    setSource(text);
-    setResultSource(text);
-    setOutput(sampleReading.pairs.map((p) => p.translation).join("\n\n"));
-    setSourceEditing(false);
-    setTool("translate");
-    setReading(sampleReading);
-    setFailure(undefined);
-    setNotice(undefined);
-    setUndoPdf(undefined);
-    setSelectedTerm(undefined);
-  };
-  const leaveSample = () => {
-    if (!sample) return;
-    setReading(null);
-    setOutput("");
-    setResultSource("");
-    setSourceEditing(true);
-  };
   const pasteText = async () => {
     try {
       const text = await navigator.clipboard.readText();
@@ -717,11 +687,6 @@ export function SidePanel({
       setFailure(undefined);
       setSource(text);
       setSourceEditing(false);
-      if (sample) {
-        setReading(null);
-        setOutput("");
-        setResultSource("");
-      }
       sourceRef.current?.focus();
     } catch {
       setFailure(t("side.pasteFailed"));
@@ -731,10 +696,6 @@ export function SidePanel({
     nextTool: TextTool = "translate",
     rawText = source,
   ): Promise<void> => {
-    if (sample && nextTool === "translate") {
-      setSourceEditing(false);
-      return;
-    }
     const text = rawText.trim();
     if ((!text && !attachment) || controller.current || imageLoading) return;
     if (attachment && service !== "chatgpt") {
@@ -975,7 +936,6 @@ export function SidePanel({
       setImageLoading(false);
       setSelectedTerm(undefined);
       setUndoPdf(undefined);
-      leaveSample();
       setSource(response.text.trim());
       setSourceEditing(false);
       setActiveTab("translate");
@@ -1524,13 +1484,6 @@ export function SidePanel({
                   source: p.translation,
                   translation: p.source,
                 }));
-                if (sample) {
-                  setReading(
-                    sample === sampleReading ? reverseSample : sampleReading,
-                  );
-                  setOutput(reverse.map((p) => p.translation).join("\n\n"));
-                  return;
-                }
                 setReading({ from: to, to: from, pairs: reverse });
                 setOutput(reverse.map((p) => p.translation).join("\n\n"));
               }
@@ -1551,32 +1504,30 @@ export function SidePanel({
                 {t("side.sourceLabel")}
               </label>
               <div class="side-language">
-                <b>{languageName(sample?.from ?? language)}</b>
+                <b>{languageName(language)}</b>
                 <Icon name="down" />
                 <Select
                   ariaLabel={t("side.sourceLanguage")}
-                  value={sample ? "auto" : config.sourceLanguage}
+                  value={config.sourceLanguage}
                   disabled={working}
                   options={[
                     { value: "auto", label: languageName("auto") },
                     ...languages,
                   ]}
                   onChange={(next) => {
-                    leaveSample();
                     save({ sourceLanguage: next as LangCode });
                   }}
                 />
               </div>
-              {(sample ||
-                (config.sourceLanguage === "auto" &&
-                  detectedLanguage !== "auto" &&
-                  !!sourceText)) && (
-                <span class="side-detected">{languageName("auto")}</span>
-              )}
+              {config.sourceLanguage === "auto" &&
+                detectedLanguage !== "auto" &&
+                !!sourceText && (
+                  <span class="side-detected">{languageName("auto")}</span>
+                )}
               <div class="side-card-actions">
                 <SpeechButton
                   text={attachment ? imageOriginal : source}
-                  language={sample?.from ?? config.sourceLanguage}
+                  language={config.sourceLanguage}
                   label={t("side.readSource")}
                   rate={config.sidePanel.sourceSpeechRate}
                   rateLabel={t("side.sourceSpeechRate")}
@@ -1769,11 +1720,6 @@ export function SidePanel({
                   readOnly={working}
                   onInput={(event) => {
                     edited.current = true;
-                    if (sample) {
-                      setReading(null);
-                      setOutput("");
-                      setResultSource("");
-                    }
                     setSourceEditing(true);
                     if (attachment) setImageOriginal(event.currentTarget.value);
                     else setSource(event.currentTarget.value);
@@ -1788,24 +1734,6 @@ export function SidePanel({
                     }
                   }}
                 />
-                {empty && (
-                  <div class="side-quick">
-                    <Button variant="quiet" onClick={() => void pasteText()}>
-                      <Icon name="clipboard" />
-                      {t("side.pasteText")}
-                      <kbd>{keyName} V</kbd>
-                    </Button>
-                    <Button
-                      variant="quiet"
-                      disabled={!draftReady}
-                      onClick={showSample}
-                    >
-                      <Icon name="book" />
-                      {t("side.trySample")}
-                      <Icon name="arrow" />
-                    </Button>
-                  </div>
-                )}
               </div>
               {attachment && (
                 <details class="side-image-instructions">
@@ -1959,15 +1887,14 @@ export function SidePanel({
                   : t(`side.${tool}`)}
               </h2>
               <div class="side-language">
-                <b>{languageName(sample?.to ?? targetLanguage)}</b>
+                <b>{languageName(targetLanguage)}</b>
                 <Icon name="down" />
                 <Select
                   ariaLabel={t("popup.targetLanguage")}
-                  value={sample?.to ?? targetLanguage}
+                  value={targetLanguage}
                   disabled={working}
                   options={languages}
                   onChange={(next) => {
-                    leaveSample();
                     savePanel({ targetLanguage: next as LangCode });
                   }}
                 />
@@ -1976,9 +1903,7 @@ export function SidePanel({
                 <SpeechButton
                   text={output}
                   language={
-                    tool === "polish"
-                      ? config.sourceLanguage
-                      : (sample?.to ?? targetLanguage)
+                    tool === "polish" ? config.sourceLanguage : targetLanguage
                   }
                   label={t("side.readResult")}
                   rate={config.sidePanel.translationSpeechRate}

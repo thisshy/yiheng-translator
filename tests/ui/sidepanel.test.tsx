@@ -204,6 +204,9 @@ describe("SidePanel", () => {
     const source = await screen.findByLabelText("输入要翻译的文字");
     await waitFor(() => expect(document.activeElement).toBe(source));
     expect(
+      screen.queryByRole("button", { name: /粘贴文本|试读论文示例/ }),
+    ).toBeNull();
+    expect(
       screen.getByRole<HTMLButtonElement>("button", { name: "翻译文字" })
         .disabled,
     ).toBe(true);
@@ -274,26 +277,16 @@ describe("SidePanel", () => {
     expect(assistant.stream).toHaveBeenCalledTimes(1);
   });
 
-  it("shows the paper and its term card locally, copies TeX and exits focus with Escape", async () => {
+  it("copies a display formula and exits focus with Escape", async () => {
     const assistant = idleAssistant();
     const view = render(<SidePanel assistant={assistant} />);
-    const sample = await screen.findByRole<HTMLButtonElement>("button", {
-      name: "试读论文示例",
-    });
-    await waitFor(() => expect(sample.disabled).toBe(false));
-    fireEvent.click(sample);
-    fireEvent.click(await screen.findByRole("button", { name: "chirp mass" }));
-    await screen.findByRole("dialog", { name: "术语释义" });
-    fireEvent.click(screen.getByRole("button", { name: "复制术语" }));
-    expect(writeClipboard).toHaveBeenCalledWith("chirp mass · 啁啾质量");
-    fireEvent.keyDown(document, { key: "Escape" });
-    expect(screen.queryByRole("dialog")).toBeNull();
+    const source = await screen.findByLabelText("输入要翻译的文字");
+    fireEvent.input(source, { target: { value: "$$E=mc^2$$" } });
+    fireEvent.click(screen.getByRole("button", { name: "公式预览" }));
     fireEvent.click(
       screen.getAllByRole("button", { name: "复制 LaTeX 公式" })[0],
     );
-    expect(writeClipboard).toHaveBeenCalledWith(
-      String.raw`\mathcal{M}=\frac{(m_1m_2)^{3/5}}{(m_1+m_2)^{1/5}}`,
-    );
+    expect(writeClipboard).toHaveBeenCalledWith("E=mc^2");
     fireEvent.click(screen.getByRole("button", { name: "专注阅读" }));
     expect(
       view.container.querySelector("main")?.getAttribute("data-focus"),
@@ -330,6 +323,10 @@ describe("SidePanel", () => {
     expect(assistant.complete).toHaveBeenCalledTimes(1);
     fireEvent.click(term);
     await screen.findByText("由双星质量决定。");
+    fireEvent.click(screen.getByRole("button", { name: "复制术语" }));
+    expect(writeClipboard).toHaveBeenCalledWith("chirp mass · 啁啾质量");
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(screen.queryByRole("dialog")).toBeNull();
     expect(view.container.querySelector(".side-output")?.textContent).toBe(
       "测量啁啾质量。",
     );

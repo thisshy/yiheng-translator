@@ -5,7 +5,6 @@ import { Button } from "../shared/components";
 import { languageName, t } from "../shared/i18n";
 import { Icon } from "./icons";
 import type { ReadingResult } from "./reading";
-import { isSample } from "./reading-view";
 
 export interface TermLookup {
   reading: ReadingResult;
@@ -95,12 +94,6 @@ export function TermCard({
     };
   }, [lookup, onClose]);
   useEffect(() => {
-    if (isSample(reading) && entry) {
-      setDefinition(
-        "由双星各自的质量组合而成的量。在旋近早期，引力波频率相同时，啁啾质量越大，频率上升得越快。",
-      );
-      return;
-    }
     const task = new AbortController();
     void runAssistant(
       client,
